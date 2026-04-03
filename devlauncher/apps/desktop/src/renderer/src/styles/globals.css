@@ -2,13 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-@font-face {
-  font-family: 'Priestacy';
-  src: url('/fonts/Priestacy.otf') format('opentype');
-  font-weight: normal;
-  font-style: normal;
-  font-display: swap;
-}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 /* Dashboard hero heading (Run myrepo) */
 .hero-heading {
@@ -25,7 +19,8 @@
 }
 
 .hero-heading .myrepo-text {
-  font-family: 'Priestacy', cursive;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 700;
   font-size: 82px;
   color: #4ade80;
   display: inline-block;

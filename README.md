@@ -1,5 +1,7 @@
 # runmyrepo
 
+Built as an independent personal project to simplify running open-source repositories locally.
+
 Run any GitHub repo locally in minutes.
 
 Paste a repo → it just works.
@@ -177,6 +179,19 @@ Requires:
 * Node.js 18+
 * pnpm 9
 
+### Optional: GitHub Token
+
+To avoid GitHub API rate limits (60 requests/hour without a token):
+
+1. Create a [personal access token](https://github.com/settings/tokens) (no scopes needed for public repos)
+2. Create a `.env` file in the project root:
+
+```
+GITHUB_TOKEN=your_token_here
+```
+
+See `.env.example` for reference.
+
 ---
 
 ## 🧩 Key features
@@ -236,7 +251,7 @@ devlauncher/
 
 ## 🤝 Contributing
 
-We welcome contributions.
+We welcome contributions. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 Good starting points:
 
@@ -255,3 +270,9 @@ If this saved you time, give it a star ⭐
 
 Stop spending hours setting up repos.
 Start running them instantly.
+
+---
+
+## Disclaimer
+
+This is a personal project and is not affiliated with or endorsed by any employer.

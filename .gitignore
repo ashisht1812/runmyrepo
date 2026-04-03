@@ -17,6 +17,7 @@ build/
 .turbo/
 *.local
 *.log
+*.tsbuildinfo
 
 # Duplicate / scratch files
 **/README - Copy.md
@@ -36,13 +37,16 @@ Thumbs.db
 
 # Local AI / tool state (may contain keys or private prompts)
 .claude/
+.cursor/
 
-# Certificates and keys
+# Certificates, keys, and credentials
 *.pem
 *.key
 id_rsa
 id_ed25519
 *.p12
+service-account.json
+credentials.json
 
 # Large cloned fixtures — re-created by tests or CI (see tests/e2e-real/runner.mts)
 tests/e2e-real/repos/
