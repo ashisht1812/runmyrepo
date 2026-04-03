@@ -1,0 +1,257 @@
+# runmyrepo
+
+Run any GitHub repo locally in minutes.
+
+Paste a repo → it just works.
+
+No setup. No guessing. No wasted time.
+
+---
+
+## ⚡ Try it in 10 seconds
+
+```bash
+runmyrepo https://github.com/user/project
+```
+
+That’s it.
+
+runmyrepo will:
+
+* Clone the repo
+* Detect the tech stack
+* Install dependencies
+* Configure environment
+* Start the app
+
+---
+## 🧭 How to use
+
+### Option 1 — Run any GitHub repo
+
+1. Open runmyrepo
+2. Paste a GitHub URL
+3. Click **Run this project**
+
+That’s it.
+
+runmyrepo will:
+
+* Clone the repo
+* Set it up
+* Start the app
+
+---
+
+### Option 2 — Use your local projects
+
+1. Open runmyrepo
+2. Add a folder (e.g. `C:\Projects`)
+3. Select a project from the list
+4. Click **Run**
+
+runmyrepo will detect how to run it automatically.
+
+---
+
+### Option 3 — Preview before running
+
+1. Paste a GitHub URL
+2. Review setup requirements
+3. See what’s missing (Node, env, etc.)
+4. Then click **Run**
+
+---
+
+### What you’ll see
+
+* **Live logs** while the app starts
+* **Detected port** (e.g. http://localhost:3000)
+* **Open in browser** button
+* **Clear errors** if something is missing
+
+---
+
+### When something doesn’t run
+
+runmyrepo will tell you exactly why:
+
+* Missing Node / Python → shows install link
+* Missing env variables → highlights required values
+* Database required → marks as blocker
+
+Fix it → click **Re-scan** → run again
+
+---
+
+### First-time setup (one-time)
+
+Make sure you have:
+
+* Git installed
+* Node.js (for most projects)
+* Python (for Python projects)
+
+runmyrepo will guide you if anything is missing.
+
+## 😩 The problem
+
+You clone a repo and:
+
+* README is outdated
+* Dependencies fail
+* Environment variables are unclear
+* Nothing runs
+
+You spend hours figuring it out.
+
+---
+
+## 🚀 The solution
+
+runmyrepo understands the project and gets it running.
+
+It handles setup automatically and tells you exactly what’s missing when it can’t.
+
+---
+
+## 🧠 What makes it different
+
+* **Understands your repo**
+  Detects stack, structure, and how to run it
+
+* **Sets up what’s safe**
+  Installs dependencies and config automatically
+
+* **Tells you what’s missing**
+  No guessing, clear blockers and fixes
+
+---
+
+## 👨‍💻 Who this is for
+
+* Developers trying new GitHub projects
+* Engineers working with unfamiliar codebases
+* Teams onboarding into large repos
+
+---
+
+## ⚙️ How it works
+
+**Flow:** GitHub URL or local folder → clone or scan → detect stack and structure → analyze setup (dependencies, env, prerequisites, blockers) → install and configure → run and detect port → track for resume later.
+
+Pipeline:
+
+1. Clone repo
+2. Detect stack (Node, Python, etc.)
+3. Analyze setup requirements
+4. Install dependencies
+5. Configure environment
+6. Run app
+
+---
+
+## ⚠️ What we don’t do (yet)
+
+* Install databases (Postgres, Mongo, Redis, etc.)
+* Run OS-level installers (Node, Python, Docker)
+* Automatically handle private repos without auth
+
+If something is missing, we tell you clearly.
+
+---
+
+## 🚀 Quick start (development)
+
+```bash
+cd devlauncher
+pnpm install
+pnpm dev          # run the desktop app (Electron)
+pnpm build        # build for production
+pnpm preview      # run the built app
+pnpm package      # build Windows installer
+```
+
+Requires:
+
+* Node.js 18+
+* pnpm 9
+
+---
+
+## 🧩 Key features
+
+* Paste GitHub URL → Run
+* Setup preview before cloning
+* Automatic dependency installation
+* Environment detection
+* Resume projects with logs and health
+* Port detection and conflict resolution
+* SQLite-backed caching
+
+---
+
+## 🏗 Repo structure
+
+```
+devlauncher/
+  apps/desktop/           — Electron app (main + UI)
+  packages/shared/        — Models and shared logic
+  packages/detectors/     — Stack detection system
+  docs/                   — Architecture and system docs
+  examples/               — Example configs
+```
+
+---
+
+## 📚 Documentation
+
+* Architecture → `devlauncher/docs/architecture.md`
+* Setup engine → `devlauncher/docs/setup-engine.md`
+* Process engine → `devlauncher/docs/process-engine.md`
+* Detectors → `devlauncher/docs/DETECTORS.md`
+
+---
+
+## ⚡ Performance
+
+* Cached setup plans (SQLite)
+* Fast relaunch for known projects
+* Background analysis for large repos
+* File watcher keeps projects in sync
+
+---
+
+## 🛠 Tech stack
+
+* Electron
+* Node.js
+* React + TypeScript
+* Tailwind CSS
+* SQLite (better-sqlite3)
+* chokidar
+* Zod
+
+---
+
+## 🤝 Contributing
+
+We welcome contributions.
+
+Good starting points:
+
+* Add support for new stacks
+* Improve detection logic
+* Fix edge cases
+* Improve setup reliability
+
+---
+
+## ⭐ Support
+
+If this saved you time, give it a star ⭐
+
+---
+
+Stop spending hours setting up repos.
+Start running them instantly.
