@@ -1,0 +1,10 @@
+{
+  "name": "multipro",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "start": "npm start --prefix devlauncher",
+    "dev": "npm run dev --prefix devlauncher",
+    "build": "set COREPACK_ENABLE_STRICT=0 && cd devlauncher && corepack pnpm build"
+  }
+}

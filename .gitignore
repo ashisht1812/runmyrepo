@@ -1,0 +1,68 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+
+# Secrets and local env (never commit real values)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Build and release output
+dist/
+out/
+release/
+build/
+.turbo/
+*.local
+*.log
+
+# Duplicate / scratch files
+**/README - Copy.md
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Local AI / tool state (may contain keys or private prompts)
+.claude/
+
+# Certificates and keys
+*.pem
+*.key
+id_rsa
+id_ed25519
+*.p12
+
+# Large cloned fixtures — re-created by tests or CI (see tests/e2e-real/runner.mts)
+tests/e2e-real/repos/
+tests/e2e-real/results.md
+
+# Other test workspaces
+tests/e2e/.e2e-work/
+tests/validation/.repos/
+tests/validation/.userdata/
+tests/performance/.perf-work/
+
+# Local SQLite / app data from tests or dev
+*.db
+*.db-shm
+*.db-wal
+
+# Vendored / scratch clones at repo root (not part of the product source)
+/repos/
+/node-express-realworld-example-app/
+
+# Archives and bulky binaries
+*.rar
+*.7z
