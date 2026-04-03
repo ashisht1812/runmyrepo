@@ -1,0 +1,15 @@
+{
+  "name": "My Project",
+  "type": "node_web_app",
+  "framework": "React",
+  "launch": {
+    "command": "pnpm",
+    "args": ["dev"],
+    "workingDirectory": ".",
+    "env": {},
+    "expectedPorts": [5173],
+    "expectedUrls": ["http://localhost:5173"]
+  },
+  "notes": "Optional notes for this project.",
+  "tags": ["frontend", "vite"]
+}
