@@ -1,32 +1,36 @@
 # runmyrepo
 
-Built as an independent personal project to simplify running open-source repositories locally.
+**Turn any GitHub repo into a running app in minutes** — especially repos that usually don’t “just run” from the README alone.
 
-Run any GitHub repo locally in minutes.
+Independent personal project: I built this to spend less time fighting installs and more time in the code.
 
-Paste a repo → it just works.
+<p align="center">
+  <img src="docs/images/demo.gif" alt="Demo: paste a GitHub URL, click Run, open the running app in the browser" width="720" />
+</p>
 
-No setup. No guessing. No wasted time.
+*Add a short screen recording as [`docs/images/demo.gif`](docs/images/README.md). Until that file exists, GitHub may show a broken image — that’s expected.*
+
+---
+
+## Quick start
+
+1. **Run the app** — from source: `cd devlauncher` → `pnpm install` → `pnpm dev` (see **Quick start (development)** below). Installers: check [Releases](https://github.com/ashisht1812/runmyrepo/releases) when available.
+2. **Paste a GitHub URL**
+3. **Click Run** — watch logs, fix anything it flags, open in the browser when it’s ready
+
+Done.
+
+### Try it with
+
+* https://github.com/vercel/next.js
+* https://github.com/shadcn-ui/taxonomy
+
+Large monorepos can take a while; use a smaller sample first if you want a quick win.
+
+There is **no global `runmyrepo` CLI** yet — everything happens in the **desktop app**.
 
 ---
 
-## ⚡ Try it in 10 seconds
-
-```bash
-runmyrepo https://github.com/user/project
-```
-
-That’s it.
-
-runmyrepo will:
-
-* Clone the repo
-* Detect the tech stack
-* Install dependencies
-* Configure environment
-* Start the app
-
----
 ## 🧭 How to use
 
 ### Option 1 — Run any GitHub repo
@@ -119,6 +123,9 @@ It handles setup automatically and tells you exactly what’s missing when it ca
 
 ## 🧠 What makes it different
 
+* **Aims at “hard” repos**
+  The goal isn’t only happy-path demos — it’s to shrink the gap between `git clone` and something actually running.
+
 * **Understands your repo**
   Detects stack, structure, and how to run it
 
@@ -126,7 +133,7 @@ It handles setup automatically and tells you exactly what’s missing when it ca
   Installs dependencies and config automatically
 
 * **Tells you what’s missing**
-  No guessing, clear blockers and fixes
+  No guessing: clear blockers, env hints, and links where it helps
 
 ---
 
@@ -215,6 +222,10 @@ devlauncher/
   packages/detectors/     — Stack detection system
   docs/                   — Architecture and system docs
   examples/               — Example configs
+docs/
+  images/                 — Demo GIF (see README inside)
+  seed-issues.md          — Suggested GitHub issues to create
+  social-post-template.md — Safe wording for first share
 ```
 
 ---
@@ -253,11 +264,13 @@ devlauncher/
 
 We welcome contributions. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
+Want to seed the issue list? Copy from [docs/seed-issues.md](docs/seed-issues.md).
+
 Good starting points:
 
 * Add support for new stacks
 * Improve detection logic
-* Fix edge cases
+* Fix edge cases (the real differentiator)
 * Improve setup reliability
 
 ---
@@ -276,3 +289,5 @@ Start running them instantly.
 ## Disclaimer
 
 This is a personal project and is not affiliated with or endorsed by any employer.
+
+Sharing publicly? A careful framing template lives in [docs/social-post-template.md](docs/social-post-template.md).
