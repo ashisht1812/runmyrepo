@@ -1,0 +1,1292 @@
+/**
+ * Process service: start/stop child processes, assign port, track running state, capture logs.
+ */
+
+import fs from "node:fs";
+import { spawn, exec, execSync, type ChildProcess } from "node:child_process";
+import { promisify } from "node:util";
+import net from "node:net";
+import path from "node:path";
+
+const execAsync = promisify(exec);
+import { getProject } from "./inventory-service.js";
+import { analyzeSetup } from "./setup-analysis-service.js";
+import { listLaunchProfiles } from "./inventory-service.js";
+import type { LaunchProfile, RunningInstance } from "@devlauncher/shared";
+import {
+  diagnosticsFromMessage,
+  getLaunchBlockedReason,
+} from "@devlauncher/shared";
+import { Notification, app } from "electron";
+import { getMainWindow } from "../window.js";
+import { logger } from "../infra/logger.js";
+import { appendLog, clearLog, logService } from "./log-service.js";
+import { upsertSession } from "./session-service.js";
+import { detectPortFromProcessOutput, DEFAULT_PORTS } from "./port-detector.js";
+import { getRealNodeBinDir } from "./node-bin.js";
+import {
+  CRASH_PATTERNS,
+  NOT_CRASH_PATTERNS,
+  DEFAULT_PROBE_CONFIG,
+  mergeProbeConfig,
+  progressiveProbe,
+  progressiveProbePorts,
+  type LaunchProbeConfig,
+} from "./launch-probe.js";
+import {
+  enrichGenericUnknownError,
+  enrichLaunchProbeTimeoutMessage,
+  enrichProcessExitedMessage,
+  enrichProjectLaunchConfigError,
+  enrichProjectPathMissingError,
+  enrichSetupBlockedLaunchError,
+  enrichSpawnLaunchFailureMessage,
+} from "@devlauncher/shared";
+
+const SESSION_ERROR_LOG_MAX_CHARS = 2000;
+const BLOCKED_ENV_FILE_KEYS = new Set([
+  "PATH",
+  "PATHEXT",
+  "SYSTEMROOT",
+  "WINDIR",
+  "APPDATA",
+  "USERPROFILE",
+  "HOME",
+  "SHELL",
+  "NODE_PATH",
+  "LD_PRELOAD",
+  "DYLD_INSERT_LIBRARIES",
+  "COMSPEC",
+]);
+
+/** Map process spawn/runtime errors to user-facing messages. */
+function toFriendlyLaunchError(err: NodeJS.ErrnoException): string {
+  const code = err?.code;
+  const msg = err?.message ?? "";
+  if (code === "ENOENT")
+    return "Failed to start the project. The launch command or working directory was not found. Check the project path and launch command.";
+  if (code === "EACCES" || code === "EPERM")
+    return "Permission denied when starting the project. Check folder and executable permissions.";
+  if (code === "UNKNOWN" || /spawn\s+.*\s+UNKNOWN/i.test(msg))
+    return "Failed to start the project. Check that the launch command is correct and the program is installed.";
+  if (msg.length > 0 && msg.length < 120) return msg;
+  return "Failed to start the project. Check the launch command and logs.";
+}
+
+const RUNNING = new Map<string, RunningInstance>();
+const PROCESSES = new Map<string, ChildProcess>();
+const PID_FILE = path.join(app.getPath("userData"), "running-pids.json");
+
+function instanceId(): string {
+  return `inst_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+function isPortInUse(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once("error", () => resolve(true));
+    s.once("listening", () => {
+      s.close();
+      resolve(false);
+    });
+    s.listen(port, "127.0.0.1", () => {});
+  });
+}
+
+/** Ports already assigned to our running/starting instances (avoid double-assign). */
+function getAssignedPorts(): Set<number> {
+  const ports = new Set<number>();
+  for (const inst of RUNNING.values()) {
+    if (
+      (inst.status === "running" || inst.status === "starting") &&
+      inst.detectedPorts?.length
+    ) {
+      inst.detectedPorts.forEach((p) => ports.add(p));
+    }
+  }
+  return ports;
+}
+
+const MIN_ASSIGNABLE_PORT = 3000;
+const MAX_ASSIGNABLE_PORT = 64999;
+
+/**
+ * First free TCP port in [MIN_ASSIGNABLE_PORT, MAX_ASSIGNABLE_PORT].
+ * Skips ports reserved for other RunMyRepo instances, ports in `extraSkip`, and ports already in use.
+ */
+export async function findAvailablePort(
+  reserved: Set<number>,
+  extraSkip: Set<number> = new Set(),
+): Promise<number> {
+  const skip = (p: number) =>
+    reserved.has(p) ||
+    extraSkip.has(p) ||
+    p < MIN_ASSIGNABLE_PORT ||
+    p > MAX_ASSIGNABLE_PORT;
+  for (let p = MIN_ASSIGNABLE_PORT; p <= MAX_ASSIGNABLE_PORT; p++) {
+    if (skip(p)) continue;
+    if (!(await isPortInUse(p))) return p;
+  }
+  return MIN_ASSIGNABLE_PORT;
+}
+
+export type StartResult =
+  | { instanceId: string }
+  | { portConflict: { port: number; pid: number | null } }
+  | { error: string }
+  | null;
+
+/** Get PID of process listening on port (Windows: netstat -ano). */
+export async function getPidUsingPort(port: number): Promise<number | null> {
+  if (process.platform !== "win32") return null;
+  try {
+    const { stdout } = await execAsync(`netstat -ano | findstr ":${port}"`, {
+      windowsHide: true,
+    });
+    const line = stdout
+      .split("\n")
+      .find(
+        (l) => l.includes("LISTENING") && new RegExp(`:${port}\\s`).test(l),
+      );
+    if (!line) return null;
+    const parts = line.trim().split(/\s+/);
+    const pid = parseInt(parts[parts.length - 1]!, 10);
+    return Number.isNaN(pid) || pid <= 0 ? null : pid;
+  } catch {
+    return null;
+  }
+}
+
+/** Kill process by PID (Windows: taskkill /F /PID). */
+export async function killProcess(pid: number): Promise<void> {
+  if (process.platform !== "win32") return;
+  try {
+    await execAsync(`taskkill /F /PID ${pid}`, { windowsHide: true });
+  } catch (e) {
+    logger.warn("killProcess failed", pid, e);
+    throw e;
+  }
+}
+
+function notifyRunningState(): void {
+  const list = Array.from(RUNNING.values());
+  const win = getMainWindow();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send("launch:state", list);
+  }
+}
+
+/** All instances (including stopped) for UI to show log and status. */
+function listAllInstances(): RunningInstance[] {
+  return Array.from(RUNNING.values());
+}
+
+function getProfile(
+  projectId: string,
+  launchProfileId: string,
+): LaunchProfile | null {
+  const profiles = listLaunchProfiles(projectId);
+  return profiles.find((p) => p.id === launchProfileId) ?? null;
+}
+
+/** Read scripts from package.json if present. Returns null if no package.json or invalid. */
+async function getPackageJsonScripts(
+  cwd: string,
+): Promise<Record<string, string> | null> {
+  const pkgPath = path.join(cwd, "package.json");
+  try {
+    await fs.promises.access(pkgPath);
+    const raw = await fs.promises.readFile(pkgPath, "utf8");
+    const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
+    return pkg?.scripts && typeof pkg.scripts === "object" ? pkg.scripts : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePids(): void {
+  try {
+    const pids = Array.from(RUNNING.values())
+      .filter(
+        (i) => (i.status === "running" || i.status === "starting") && i.pid > 0,
+      )
+      .map((i) => ({
+        pid: i.pid,
+        port: i.detectedPorts[0] ?? null,
+        projectId: i.projectId,
+      }));
+    fs.writeFileSync(PID_FILE, JSON.stringify(pids), "utf-8");
+  } catch (e) {
+    logger.warn("savePids failed", e);
+  }
+}
+
+export function cleanOrphans(): void {
+  if (!fs.existsSync(PID_FILE)) return;
+  try {
+    const raw = fs.readFileSync(PID_FILE, "utf-8");
+    const pids = JSON.parse(raw) as Array<{ pid?: number }>;
+    for (const item of pids) {
+      const pid = item?.pid;
+      if (!pid || pid <= 0) continue;
+      try {
+        process.kill(pid, 0);
+        if (process.platform === "win32") {
+          execSync(`taskkill /T /F /PID ${pid}`, {
+            windowsHide: true,
+            timeout: 5000,
+          });
+        } else {
+          process.kill(pid, "SIGTERM");
+        }
+        logger.info("Killed orphan process", pid);
+      } catch {
+        // Already dead or inaccessible.
+      }
+    }
+    fs.unlinkSync(PID_FILE);
+  } catch {
+    // Ignore corrupted file.
+  }
+}
+
+/**
+ * Resolve the executable for spawn().
+ * For npm/pnpm/yarn, prefer the lockfile’s package manager and a project-local binary.
+ * For anything else (python, dotnet, go, …), return the profile command unchanged — never substitute npm.
+ */
+function resolveCommand(profile: LaunchProfile, cwd: string): string {
+  const cmdRaw = profile.command ?? "npm";
+  const cmd = cmdRaw.toLowerCase();
+
+  if (!["pnpm", "npm", "yarn", "npx"].includes(cmd)) {
+    return cmdRaw;
+  }
+
+  let name = cmdRaw;
+  if (cmd === "npm" || cmd === "pnpm" || cmd === "yarn") {
+    const hasPnpm = fs.existsSync(path.join(cwd, "pnpm-lock.yaml"));
+    const hasYarn = fs.existsSync(path.join(cwd, "yarn.lock"));
+    name = hasPnpm ? "pnpm" : hasYarn ? "yarn" : "npm";
+  }
+
+  const binDir = path.join(cwd, "node_modules", ".bin");
+  if (name === "pnpm") {
+    const local = path.join(
+      binDir,
+      process.platform === "win32" ? "pnpm.cmd" : "pnpm",
+    );
+    if (fs.existsSync(local)) return local;
+  }
+  if (name === "yarn") {
+    const local = path.join(
+      binDir,
+      process.platform === "win32" ? "yarn.cmd" : "yarn",
+    );
+    if (fs.existsSync(local)) return local;
+  }
+  return name;
+}
+
+function upsertFlag(args: string[], flag: string, value: string): string[] {
+  const idx = args.findIndex((a) => a === flag);
+  if (idx >= 0) {
+    const next = args[idx + 1];
+    if (next != null) {
+      const copy = [...args];
+      copy[idx + 1] = value;
+      return copy;
+    }
+    return [...args, value];
+  }
+  return [...args, flag, value];
+}
+
+function applyPythonPortArgs(args: string[], port: number): string[] {
+  // Django: manage.py runserver [addr:port]
+  const manageIdx = args.findIndex((a) => a.endsWith("manage.py"));
+  const runserverIdx = args.findIndex((a) => a === "runserver");
+  if (manageIdx >= 0 && runserverIdx >= 0) {
+    const addrIdx = runserverIdx + 1;
+    const addr = args[addrIdx];
+    const target = `0.0.0.0:${port}`;
+    if (addr && addr.includes(":")) {
+      const copy = [...args];
+      copy[addrIdx] = target;
+      return copy;
+    }
+    return [...args, target];
+  }
+
+  // Uvicorn: python -m uvicorn ... --port N
+  if (args.includes("uvicorn")) {
+    let out = args;
+    out = upsertFlag(out, "--port", String(port));
+    out = upsertFlag(out, "--host", "127.0.0.1");
+    return out;
+  }
+
+  // Fallback: PORT env may work for some frameworks
+  return args;
+}
+
+function normalizeFrameworkKey(
+  framework: string | null | undefined,
+): string | null {
+  if (!framework) return null;
+  const k = framework.toLowerCase();
+  if (k.includes("next")) return "next";
+  if (k.includes("nuxt")) return "nuxt";
+  if (k.includes("remix")) return "remix";
+  if (k.includes("vite")) return "vite";
+  if (k.includes("astro")) return "astro";
+  if (k.includes("storybook")) return "storybook";
+  if (k.includes("react")) return "react";
+  if (k.includes("svelte")) return "svelte";
+  if (k.includes("vue")) return "vue";
+  if (k.includes("express")) return "express";
+  if (k.includes("fastify")) return "fastify";
+  if (k.includes("fastapi")) return "fastapi";
+  if (k.includes("flask")) return "flask";
+  if (k.includes("django")) return "django";
+  if (k.includes("streamlit")) return "streamlit";
+  if (k.includes("gradio")) return "gradio";
+  if (k.includes("gatsby")) return "react";
+  if (k.includes("turborepo") || k === "turbo") return "turborepo";
+  if (k === "nx") return "nx";
+  return k || null;
+}
+
+function getFallbackPortsForFramework(frameworkKey: string | null): number[] {
+  const orderedUnknown = [3000, 8080, 5173, 8000, 4200, 5000, 8501, 4000, 7860];
+  if (frameworkKey && DEFAULT_PORTS[frameworkKey])
+    return DEFAULT_PORTS[frameworkKey] ?? orderedUnknown;
+  return orderedUnknown;
+}
+
+/** Windows spawn uses ComSpec from env — never trust .env/profile overrides; resolve cmd.exe from SystemRoot. */
+function ensureWindowsSpawnEnv(env: NodeJS.ProcessEnv): void {
+  if (process.platform !== "win32") return;
+  const systemRoot =
+    process.env.SystemRoot || process.env.windir || "C:\\Windows";
+  const sys32 = path.join(systemRoot, "System32");
+  const cmdPath = path.join(sys32, "cmd.exe");
+  if (fs.existsSync(cmdPath)) {
+    env.ComSpec = cmdPath;
+    env.COMSPEC = cmdPath;
+  } else {
+    const sysnative = path.join(systemRoot, "Sysnative", "cmd.exe");
+    if (fs.existsSync(sysnative)) {
+      env.ComSpec = sysnative;
+      env.COMSPEC = sysnative;
+    }
+  }
+  const pathLower = (env.PATH ?? "").toLowerCase();
+  if (!pathLower.includes("system32") && fs.existsSync(sys32)) {
+    env.PATH = `${sys32};${env.PATH ?? ""}`;
+  }
+}
+
+/** Strip one layer of wrapping quotes from spawn args (avoids cmd seeing literal `"--"` tokens). */
+function normalizeSpawnArg(arg: string): string {
+  const t = arg.trim();
+  if (t.length >= 2) {
+    if (
+      (t.startsWith('"') && t.endsWith('"')) ||
+      (t.startsWith("'") && t.endsWith("'"))
+    ) {
+      return t.slice(1, -1);
+    }
+  }
+  return arg;
+}
+
+function looksLikeCrash(text: string): boolean {
+  const hasCrash = CRASH_PATTERNS.some((rx) => rx.test(text));
+  if (!hasCrash) return false;
+  const hasNoCrash = NOT_CRASH_PATTERNS.some((rx) => rx.test(text));
+  return hasNoCrash ? false : true;
+}
+
+function isYarnV1At(cwd: string): boolean {
+  try {
+    const v = execSync("yarn --version", {
+      cwd,
+      encoding: "utf8",
+      timeout: 8000,
+      shell:
+        process.platform === "win32"
+          ? (process.env.ComSpec ?? "cmd.exe")
+          : "/bin/sh",
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...process.env, PWD: cwd },
+    }).trim();
+    const major = parseInt((v.split(".")[0] ?? "").trim(), 10);
+    return major === 0 || major === 1;
+  } catch {
+    return false;
+  }
+}
+
+export interface StartOptions {
+  portConflictResolution?: "kill_process" | "next_port";
+  /** Internal: true when this start is a retry after app-reported port conflict (avoid infinite retry). */
+  retriedAfterPortFailure?: boolean;
+  /** Internal: at most one alternate launch profile retry per user start. */
+  alreadyTriedProfileFallback?: boolean;
+  /** Internal: prior instance id — append a fallback note to its log before clearing the new attempt log. */
+  fallbackFromInstanceId?: string;
+  /** Do not assign these ports (e.g. user picked "next port" after a conflict, or retry after bind failure). */
+  portsToAvoid?: number[];
+}
+
+function profileCommandKey(p: LaunchProfile): string {
+  return `${p.command ?? ""}\0${(p.args ?? []).join("\0")}\0${p.workingDirectory ?? "."}\0${JSON.stringify(p.env ?? {})}`;
+}
+
+function pickNextLaunchProfile(
+  projectId: string,
+  currentId: string,
+): LaunchProfile | null {
+  const all = listLaunchProfiles(projectId);
+  if (all.length < 2) return null;
+  const current = all.find((p) => p.id === currentId);
+  if (!current) return null;
+  const curKey = profileCommandKey(current);
+
+  const readmeNext = all.find(
+    (p) =>
+      p.id !== currentId &&
+      p.source === "readme" &&
+      profileCommandKey(p) !== curKey,
+  );
+  if (readmeNext) return readmeNext;
+
+  const ordered = [...all].sort((a, b) => {
+    if (a.isDefault && !b.isDefault) return -1;
+    if (!a.isDefault && b.isDefault) return 1;
+    return (a.name ?? "").localeCompare(b.name ?? "");
+  });
+  for (const p of ordered) {
+    if (p.id === currentId) continue;
+    if (profileCommandKey(p) !== curKey) return p;
+  }
+  return null;
+}
+
+function shouldTryAlternateLaunchProfile(logTail: string): boolean {
+  const t = logTail.toLowerCase();
+  if (/missing script:/i.test(logTail)) return true;
+  if (/unknown command:/i.test(logTail)) return true;
+  if (/to see a list of supported npm commands/i.test(t)) return true;
+  if (/no module named ['"]?uvicorn['"]?/i.test(t)) return true;
+  if (/err_pnpm_/i.test(logTail)) return true;
+  if (/cannot find module/i.test(logTail)) return true;
+  if (/no such file or directory/i.test(t)) return true;
+  if (
+    /npm err!/i.test(logTail) &&
+    /enoent|not found|missing script|did not match any/i.test(t)
+  )
+    return true;
+  return false;
+}
+
+/** Detect if log output indicates the app failed because the requested port was not available. */
+function isPortUnavailableError(logText: string): boolean {
+  const t = logText.toLowerCase();
+  return (
+    /port\s+\d+\s+(?:is\s+)?not\s+available/i.test(logText) ||
+    /port\s+.*\s+not\s+available/i.test(logText) ||
+    /eaddrinuse/i.test(t) ||
+    /address already in use/i.test(t)
+  );
+}
+
+export const processService = {
+  async start(
+    projectId: string,
+    launchProfileId: string,
+    options: StartOptions = {},
+  ): Promise<StartResult> {
+    const project = getProject(projectId);
+    const profile = getProfile(projectId, launchProfileId);
+    if (!project || !profile) {
+      logger.warn(
+        "Process start: project or profile not found",
+        projectId,
+        launchProfileId,
+      );
+      return {
+        error: enrichProjectLaunchConfigError(
+          "Could not start: this project or its launch profile was not found. Try selecting the project again or pick a different launch command.",
+        ),
+      };
+    }
+    if (project.status === "missing") {
+      logger.warn("Process start: project path missing", projectId);
+      return {
+        error: enrichProjectLaunchConfigError(
+          "Could not start: the project folder is missing on disk (it may have been moved or deleted).",
+        ),
+      };
+    }
+    const cwd = path.resolve(project.path);
+    if (!fs.existsSync(cwd)) {
+      logger.warn("Process start: project directory missing", cwd);
+      return {
+        error: enrichProjectPathMissingError(cwd),
+      };
+    }
+    for (const [id, inst] of RUNNING) {
+      if (
+        inst.projectId === projectId &&
+        (inst.status === "stopped" || inst.status === "failed")
+      ) {
+        RUNNING.delete(id);
+        break;
+      }
+    }
+    const reservedPorts = getAssignedPorts();
+    const avoid = new Set(
+      (options.portsToAvoid ?? []).filter(
+        (p) => p >= MIN_ASSIGNABLE_PORT && p <= MAX_ASSIGNABLE_PORT,
+      ),
+    );
+
+    try {
+      const setupPlan = await analyzeSetup(projectId);
+      if (setupPlan) {
+        const setupBlockReason = getLaunchBlockedReason(setupPlan);
+        if (setupBlockReason) {
+          logger.warn(
+            "Process start blocked by setup plan",
+            projectId,
+            setupBlockReason,
+          );
+          return { error: enrichSetupBlockedLaunchError(setupBlockReason) };
+        }
+      }
+
+      const port = await findAvailablePort(reservedPorts, avoid);
+      const id = instanceId();
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PORT: String(port),
+      };
+      Object.assign(env, profile.env || {});
+      env.PWD = cwd;
+      const envFilePath = path.join(cwd, ".env");
+      if (fs.existsSync(envFilePath)) {
+        try {
+          const envRaw = fs.readFileSync(envFilePath, "utf8");
+          const parsedEnv: Record<string, string> = {};
+          for (const rawLine of envRaw.split(/\r?\n/)) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith("#")) continue;
+            const eqIdx = line.indexOf("=");
+            if (eqIdx <= 0) continue;
+            const key = line.slice(0, eqIdx).trim();
+            if (BLOCKED_ENV_FILE_KEYS.has(key.toUpperCase())) continue;
+            let value = line.slice(eqIdx + 1).trim();
+            if (
+              (value.startsWith('"') && value.endsWith('"')) ||
+              (value.startsWith("'") && value.endsWith("'"))
+            ) {
+              value = value.slice(1, -1);
+            }
+            parsedEnv[key] = value;
+          }
+          Object.assign(env, parsedEnv);
+        } catch {
+          // ignore .env parse failures
+        }
+      }
+
+      const nodeBinDir = getRealNodeBinDir(cwd);
+      if (
+        nodeBinDir &&
+        !(env.PATH ?? "").toLowerCase().includes(nodeBinDir.toLowerCase())
+      ) {
+        env.PATH = nodeBinDir + path.delimiter + (env.PATH || "");
+      }
+
+      const frameworkKey = normalizeFrameworkKey(project.framework ?? null);
+
+      // npm/pnpm/yarn require "run" before script names (e.g. "pnpm run dev", not "pnpm dev")
+      let args = profile.args ?? ["run", "dev"];
+      const resolvedCommand = resolveCommand(profile, cwd);
+      const cmdName = path
+        .basename(resolvedCommand)
+        .replace(/\.cmd$/i, "")
+        .toLowerCase();
+      const isPackageManager = ["npm", "pnpm", "yarn"].includes(cmdName);
+      if (
+        isPackageManager &&
+        args[0] !== "run" &&
+        (args[0] === "dev" || args[0] === "start")
+      ) {
+        args = ["run", ...args];
+      }
+      // If profile says "run start" but project has no "start" script, try alternatives silently (do not block launch)
+      if (isPackageManager && args[0] === "run" && args[1]) {
+        const scriptName = args[1];
+        const scripts = await getPackageJsonScripts(cwd);
+        if (scripts && !(scriptName in scripts)) {
+          if (scriptName === "start" && scripts.dev) {
+            args = ["run", "dev", ...args.slice(2)];
+            logger.info(
+              'Script "start" not found, using "dev" instead for',
+              projectId,
+            );
+          } else if (scriptName === "start" && scripts.serve) {
+            args = ["run", "serve", ...args.slice(2)];
+            logger.info(
+              'Script "start" not found, using "serve" instead for',
+              projectId,
+            );
+          } else if (scriptName === "start" && scripts.develop) {
+            args = ["run", "develop", ...args.slice(2)];
+            logger.info(
+              'Script "start" not found, using "develop" instead for',
+              projectId,
+            );
+          }
+          // If no alternative found, let npm/pnpm/yarn try anyway; they produce clear errors in stdout/stderr.
+          // Do NOT return { error } here — that causes silent failures.
+        }
+      }
+      // Pass --port through to the child dev server only when the bundler expects it on the CLI.
+      // Next.js (incl. Turbopack) treats `next dev --turbopack -- --port N` as a directory path, not a port.
+      // Remix and Nuxt honor PORT; unknown frameworks default to PORT-only to avoid breaking passthrough args.
+      // Vite, Astro, and SvelteKit need `-- --port` after npm/pnpm/yarn so the flag reaches the dev server.
+      const injectCliPortAfterPm =
+        frameworkKey === "vite" ||
+        frameworkKey === "astro" ||
+        frameworkKey === "svelte";
+      if (
+        injectCliPortAfterPm &&
+        isPackageManager &&
+        (args.includes("dev") ||
+          args.includes("start") ||
+          args.includes("serve") ||
+          args.includes("develop"))
+      ) {
+        const portForward =
+          cmdName === "yarn" && isYarnV1At(cwd)
+            ? (["--port", String(port)] as const)
+            : (["--", "--port", String(port)] as const);
+        args = [...args, ...portForward];
+      }
+
+      // Python frameworks: ensure port flag is passed correctly
+      const resolvedBase = path
+        .basename(resolvedCommand)
+        .replace(/\.exe$/i, "")
+        .replace(/\.cmd$/i, "")
+        .toLowerCase();
+      if (resolvedBase === "python" || resolvedBase === "python3") {
+        args = applyPythonPortArgs(args, port);
+      }
+
+      // .NET web: bind Kestrel to our chosen http port
+      if (resolvedBase === "dotnet") {
+        // If the profile expects web ports, assume web app
+        if (profile.expectedPorts?.length) {
+          env.ASPNETCORE_URLS = `http://localhost:${port}`;
+        }
+      }
+
+      // Python: activate .venv / venv if present.
+      // On Windows (shell=true) prepending to PATH is enough — cmd.exe resolves python from it.
+      // On Unix (shell=false) we also point spawnCommand at the venv binary directly, because
+      // libuv resolves the command before applying the child's env PATH.
+      let spawnCommand = resolvedCommand;
+      if (resolvedBase === "python" || resolvedBase === "python3") {
+        const isWin = process.platform === "win32";
+        for (const vDir of [".venv", "venv"]) {
+          const binDir = path.join(cwd, vDir, isWin ? "Scripts" : "bin");
+          if (fs.existsSync(binDir)) {
+            env.VIRTUAL_ENV = path.join(cwd, vDir);
+            env.PATH = binDir + path.delimiter + (env.PATH || "");
+            if (!isWin) {
+              const py3 = path.join(binDir, "python3");
+              const py = path.join(binDir, "python");
+              if (fs.existsSync(py3)) spawnCommand = py3;
+              else if (fs.existsSync(py)) spawnCommand = py;
+            }
+            break;
+          }
+        }
+      }
+
+      const now = new Date().toISOString();
+      const fullCommand = [resolvedCommand, ...args].join(" ");
+
+      upsertSession({
+        projectId,
+        lastStartedAt: now,
+        lastStoppedAt: null,
+        lastStatus: "running",
+        lastPort: port,
+        lastCommand: fullCommand,
+        lastLaunchProfileId: launchProfileId,
+        lastError: null,
+        lastOpenedAt: now,
+        lastPortConflictResolution: options.portConflictResolution ?? null,
+      });
+
+      if (options.fallbackFromInstanceId && options.alreadyTriedProfileFallback) {
+        const cmd = [profile.command, ...(profile.args ?? [])].filter(Boolean).join(" ");
+        appendLog(
+          options.fallbackFromInstanceId,
+          "stderr",
+          `[runmyrepo] Previous launch profile exited; this log is from the prior attempt. Retrying with: ${cmd} (cwd ${profile.workingDirectory ?? "."})\n`,
+        );
+      }
+
+      clearLog(id);
+      const instance: RunningInstance = {
+        id,
+        projectId,
+        launchProfileId,
+        pid: 0,
+        status: "starting",
+        startedAt: now,
+        exitedAt: null,
+        exitCode: null,
+        detectedPorts: [port],
+        readyUrls: [`http://localhost:${port}`],
+        logFilePath: null,
+        lastError: null,
+      };
+      RUNNING.set(id, instance);
+      savePids();
+      notifyRunningState();
+
+      const spawnArgs = args.map((a) => normalizeSpawnArg(String(a)));
+      logger.debug(
+        "[spawn] command:",
+        spawnCommand,
+        "args:",
+        JSON.stringify(spawnArgs),
+      );
+      ensureWindowsSpawnEnv(env);
+      // Windows: shell must be true so pnpm/npm/yarn .cmd shims run (never use shell:false here).
+      const child = spawn(spawnCommand, spawnArgs, {
+        cwd,
+        env,
+        shell: process.platform === "win32",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      PROCESSES.set(id, child);
+      instance.pid = child.pid ?? 0;
+      savePids();
+      const wasRetryAfterPortFailure = options.retriedAfterPortFailure === true;
+
+      child.stdout?.on("data", (chunk) => {
+        const raw = chunk.toString();
+        appendLog(id, "stdout", raw);
+        logger.debug("[process stdout]", id, raw.slice(0, 200));
+        const inst = RUNNING.get(id);
+        if (inst && inst.status === "starting" && looksLikeCrash(raw)) {
+          const errMsg =
+            raw.trim().slice(-400) || "Process crashed during startup.";
+          inst.lastError = errMsg;
+          inst.diagnostics = diagnosticsFromMessage({
+            stage: "launch",
+            taxonomyCode: "PROCESS_START_FAILURE",
+            message: errMsg,
+            attempts: [fullCommand],
+            nextAction:
+              "Check logs or try another launch profile from the project menu.",
+          });
+          inst.status = "failed";
+          inst.exitedAt = new Date().toISOString();
+          upsertSession({
+            projectId,
+            lastStoppedAt: inst.exitedAt,
+            lastStatus: "error",
+            lastError: inst.lastError,
+          });
+          notifyRunningState();
+          try {
+            child.kill("SIGTERM");
+          } catch {
+            // ignore
+          }
+        }
+      });
+      child.stderr?.on("data", (chunk) => {
+        const raw = chunk.toString();
+        appendLog(id, "stderr", raw);
+        logger.debug("[process stderr]", id, raw.slice(0, 200));
+        const inst = RUNNING.get(id);
+        if (inst && inst.status === "starting" && looksLikeCrash(raw)) {
+          const errMsg =
+            raw.trim().slice(-400) || "Process crashed during startup.";
+          inst.lastError = errMsg;
+          inst.diagnostics = diagnosticsFromMessage({
+            stage: "launch",
+            taxonomyCode: "PROCESS_START_FAILURE",
+            message: errMsg,
+            attempts: [fullCommand],
+            nextAction:
+              "Check logs or try another launch profile from the project menu.",
+          });
+          inst.status = "failed";
+          inst.exitedAt = new Date().toISOString();
+          upsertSession({
+            projectId,
+            lastStoppedAt: inst.exitedAt,
+            lastStatus: "error",
+            lastError: inst.lastError,
+          });
+          notifyRunningState();
+          try {
+            child.kill("SIGTERM");
+          } catch {
+            // ignore
+          }
+        }
+      });
+
+      // Smart port detection + progressive HTTP probing (avoids hardcoded port assumptions)
+      const probeStartAt = Date.now();
+      const mergedProbe = mergeProbeConfig(frameworkKey, DEFAULT_PROBE_CONFIG);
+      const candidatePorts = [
+        port,
+        ...getFallbackPortsForFramework(frameworkKey).filter((p) => p !== port),
+      ];
+
+      void (async () => {
+        try {
+          const inst = RUNNING.get(id);
+          if (!inst || inst.status !== "starting") return;
+
+          // 1) Try to detect port from initial stdout/stderr output (up to 15 seconds)
+          const stdoutDetected = await detectPortFromProcessOutput(child, {
+            timeoutMs: 15_000,
+          });
+          if (stdoutDetected?.port) {
+            const detectedPort = stdoutDetected.port;
+            logger.info(
+              "Port detected from stdout parse:",
+              detectedPort,
+              "for",
+              projectId,
+            );
+            inst.readyUrls = [`http://localhost:${detectedPort}`];
+            inst.detectedPorts = [detectedPort];
+            notifyRunningState();
+            upsertSession({ projectId, lastPort: detectedPort });
+
+            const remaining = Math.max(
+              0,
+              mergedProbe.maxWait - (Date.now() - probeStartAt),
+            );
+            const cfg: LaunchProbeConfig = {
+              ...mergedProbe,
+              port: detectedPort,
+              // Keep schedule anchored to process start time; progressiveProbe will skip past times.
+              probeSchedule: mergedProbe.probeSchedule,
+              maxWait: remaining > 0 ? remaining : 0,
+            };
+
+            const probeRes = await progressiveProbe(cfg, child, {
+              startAt: probeStartAt,
+              maxWaitMs: remaining,
+            });
+            const ok = probeRes.success && probeRes.statusCode != null;
+            if (ok) {
+              inst.status = "running";
+              inst.lastError = null;
+              inst.readyUrls = [`http://localhost:${detectedPort}`];
+              inst.detectedPorts = [detectedPort];
+              upsertSession({ projectId, lastPort: detectedPort });
+              notifyRunningState();
+              return;
+            }
+          }
+
+          // 2) Fallback: progressively probe likely framework ports until maxWait
+          const elapsed = Date.now() - probeStartAt;
+          const remaining = Math.max(0, mergedProbe.maxWait - elapsed);
+          const cfg: LaunchProbeConfig = {
+            ...mergedProbe,
+            probeSchedule: mergedProbe.probeSchedule,
+            maxWait: remaining,
+          };
+
+          const probeRes = await progressiveProbePorts(
+            cfg,
+            child,
+            candidatePorts,
+            {
+              startAt: probeStartAt,
+              maxWaitMs: remaining,
+              httpTimeoutMs: 2000,
+            },
+          );
+
+          if (probeRes.success && probeRes.port) {
+            const detectedPort = probeRes.port;
+            logger.info(
+              "Port detected from progressive port probing:",
+              detectedPort,
+              "for",
+              projectId,
+            );
+            inst.status = "running";
+            inst.lastError = null;
+            inst.readyUrls = [`http://localhost:${detectedPort}`];
+            inst.detectedPorts = [detectedPort];
+            upsertSession({ projectId, lastPort: detectedPort });
+            notifyRunningState();
+            return;
+          }
+
+          // 3) Give up if still starting
+          const instFinal = RUNNING.get(id);
+          if (instFinal && instFinal.status === "starting") {
+            // Prevent orphan processes from continuing in the background.
+            try {
+              child.kill("SIGTERM");
+            } catch {
+              // ignore
+            }
+            const probeSeconds = Math.round(mergedProbe.maxWait / 1000);
+            instFinal.lastError = enrichLaunchProbeTimeoutMessage(probeSeconds);
+            instFinal.diagnostics = diagnosticsFromMessage({
+              stage: "runtime",
+              taxonomyCode: "RUNTIME_READY_NOT_DETECTED",
+              message: instFinal.lastError,
+              attempts: [fullCommand],
+              nextAction:
+                "Confirm the app bound to a port; try another launch profile or check firewall.",
+            });
+            instFinal.status = "failed";
+            instFinal.exitedAt = new Date().toISOString();
+            logService.getTail(id, 100).then((tail) => {
+              const truncated =
+                tail.length > SESSION_ERROR_LOG_MAX_CHARS
+                  ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+                  : tail || (instFinal.lastError ?? "");
+              upsertSession({
+                projectId,
+                lastStoppedAt: instFinal.exitedAt,
+                lastStatus: "error",
+                lastError: truncated,
+              });
+            });
+            notifyRunningState();
+          }
+        } catch (e) {
+          logger.warn("Probe task failed", e);
+        }
+      })();
+
+      child.on("error", (err: NodeJS.ErrnoException) => {
+        const friendly = enrichSpawnLaunchFailureMessage(
+          toFriendlyLaunchError(err),
+        );
+        instance.status = "failed";
+        instance.lastError = friendly;
+        instance.diagnostics = diagnosticsFromMessage({
+          stage: "launch",
+          taxonomyCode: "PROCESS_START_FAILURE",
+          message: friendly,
+          attempts: [fullCommand],
+          nextAction:
+            "Verify the command is installed and the working directory exists.",
+        });
+        instance.exitedAt = new Date().toISOString();
+        appendLog(id, "stderr", `Process error: ${err.message}`);
+        PROCESSES.delete(id);
+        savePids();
+        notifyRunningState();
+        const proj = getProject(projectId);
+        const projectName = proj?.name ?? projectId;
+        const win = getMainWindow();
+        if (win && !win.isDestroyed()) {
+          win.webContents.send("launch:processExited", {
+            projectId,
+            projectName,
+            exitCode: -1,
+            instanceId: id,
+          });
+        }
+        try {
+          if (Notification.isSupported()) {
+            new Notification({
+              title: "runmyrepo",
+              body: `${projectName} stopped unexpectedly. ${friendly}`,
+            }).show();
+          }
+        } catch {
+          // ignore
+        }
+        // 4. On error: save truncated log into session
+        logService.getTail(id, 100).then((tail) => {
+          const truncated =
+            tail.length > SESSION_ERROR_LOG_MAX_CHARS
+              ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+              : tail || err.message;
+          upsertSession({
+            projectId,
+            lastStoppedAt: instance.exitedAt,
+            lastStatus: "error",
+            lastError: truncated,
+          });
+        });
+      });
+      child.on("exit", (code, _signal) => {
+        instance.status = instance.status === "failed" ? "failed" : "stopped";
+        instance.exitedAt = new Date().toISOString();
+        instance.exitCode = code;
+        if (code !== 0 && code != null && !instance.lastError) {
+          instance.lastError = enrichProcessExitedMessage(code);
+        }
+        const exitNote =
+          code != null
+            ? `Process exited with code ${code}.`
+            : "Process exited.";
+        appendLog(id, "stderr", exitNote);
+        PROCESSES.delete(id);
+        savePids();
+        notifyRunningState();
+
+        if (code !== 0 && code != null) {
+          const proj = getProject(projectId);
+          const projectName = proj?.name ?? projectId;
+          const win = getMainWindow();
+          if (win && !win.isDestroyed()) {
+            win.webContents.send("launch:processExited", {
+              projectId,
+              projectName,
+              exitCode: code,
+              instanceId: id,
+            });
+          }
+          try {
+            if (Notification.isSupported()) {
+              new Notification({
+                title: "runmyrepo",
+                body: `${projectName} stopped unexpectedly (exit code ${code})`,
+              }).show();
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        // If app failed because port was not available (e.g. Remotion with --port 3000 in script), retry once with next port.
+        if (code !== 0 && code != null && !wasRetryAfterPortFailure) {
+          logService.getTail(id, 80).then((tail) => {
+            if (tail && isPortUnavailableError(tail)) {
+              logger.info(
+                "Port unavailable error detected, retrying with next port",
+                projectId,
+              );
+              setTimeout(() => {
+                processService.start(projectId, launchProfileId, {
+                  retriedAfterPortFailure: true,
+                  portsToAvoid: [port],
+                  alreadyTriedProfileFallback:
+                    options.alreadyTriedProfileFallback === true,
+                });
+              }, 400);
+              return;
+            }
+            const currentProf = getProfile(projectId, launchProfileId);
+            const nextProf = pickNextLaunchProfile(projectId, launchProfileId);
+            const canTryProfileFallback =
+              nextProf &&
+              currentProf &&
+              profileCommandKey(nextProf) !== profileCommandKey(currentProf) &&
+              options.alreadyTriedProfileFallback !== true &&
+              ((tail && shouldTryAlternateLaunchProfile(tail)) ||
+                (nextProf.source === "readme" && code !== 0 && code != null));
+
+            if (canTryProfileFallback && nextProf) {
+              logger.info(
+                nextProf.source === "readme"
+                  ? "Launch profile fallback (README command)"
+                  : "Launch profile fallback after log signature",
+                nextProf.id,
+              );
+              if (nextProf.source === "readme") {
+                const win = getMainWindow();
+                if (win && !win.isDestroyed()) {
+                  const cmd = [nextProf.command, ...(nextProf.args ?? [])]
+                    .filter(Boolean)
+                    .join(" ");
+                  win.webContents.send("launch:readmeFallback", {
+                    projectId,
+                    message: `Default launch failed. Trying command from README.md: ${cmd}`,
+                    profileName: nextProf.name,
+                  });
+                }
+              }
+              setTimeout(() => {
+                void processService.start(projectId, nextProf.id, {
+                  retriedAfterPortFailure: options.retriedAfterPortFailure,
+                  portConflictResolution: options.portConflictResolution,
+                  portsToAvoid: options.portsToAvoid,
+                  alreadyTriedProfileFallback: true,
+                  fallbackFromInstanceId: id,
+                });
+              }, 500);
+              return;
+            }
+            const truncated =
+              tail.length > SESSION_ERROR_LOG_MAX_CHARS
+                ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+                : tail || (instance.lastError ?? "");
+            upsertSession({
+              projectId,
+              lastStoppedAt: instance.exitedAt,
+              lastStatus: "error",
+              lastError: truncated,
+            });
+          });
+        } else if (code !== 0 && code != null) {
+          logService.getTail(id, 100).then((tail) => {
+            const truncated =
+              tail.length > SESSION_ERROR_LOG_MAX_CHARS
+                ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+                : tail || (instance.lastError ?? "");
+            upsertSession({
+              projectId,
+              lastStoppedAt: instance.exitedAt,
+              lastStatus: "error",
+              lastError: truncated,
+            });
+          });
+        } else {
+          const lastStatus = instance.status === "failed" ? "error" : "stopped";
+          upsertSession({
+            projectId,
+            lastStoppedAt: instance.exitedAt,
+            lastStatus,
+            lastError:
+              instance.status === "failed"
+                ? (instance.lastError ?? null)
+                : null,
+          });
+        }
+      });
+
+      return { instanceId: id };
+    } catch (e) {
+      logger.warn("Process start failed", e);
+      const msg = e instanceof Error ? e.message : String(e);
+      return { error: enrichGenericUnknownError(msg) };
+    }
+  },
+
+  async startWithResolution(
+    projectId: string,
+    launchProfileId: string,
+    resolution: "kill" | "nextPort",
+    portConflict: { port: number; pid: number | null },
+  ): Promise<StartResult> {
+    if (resolution === "kill" && portConflict.pid != null) {
+      await killProcess(portConflict.pid);
+      await new Promise((r) => setTimeout(r, 500));
+      return processService.start(projectId, launchProfileId, {
+        portConflictResolution: "kill_process",
+      });
+    }
+    return processService.start(projectId, launchProfileId, {
+      portConflictResolution: "next_port",
+      portsToAvoid: [portConflict.port],
+    });
+  },
+
+  async stop(instanceId: string): Promise<void> {
+    const child = PROCESSES.get(instanceId);
+    const inst = RUNNING.get(instanceId);
+
+    if (inst) {
+      inst.status = "stopping";
+      notifyRunningState();
+    }
+
+    const pid = child?.pid ?? inst?.pid;
+
+    // Kill the entire process tree on Windows
+    if (pid && pid > 0 && process.platform === "win32") {
+      try {
+        // /T = kill entire process tree (cmd + npm + node + vite)
+        // /F = force (no graceful shutdown prompt)
+        await execAsync(`taskkill /T /F /PID ${pid}`, {
+          windowsHide: true,
+          timeout: 5000,
+        });
+      } catch {
+        // Process may already be dead — that's fine
+      }
+    } else if (child) {
+      try {
+        // Unix: kill process group
+        process.kill(-child.pid!, "SIGTERM");
+      } catch {
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    PROCESSES.delete(instanceId);
+    savePids();
+
+    // Wait up to 3 seconds for process to actually die
+    if (pid && pid > 0) {
+      for (let i = 0; i < 15; i++) {
+        try {
+          process.kill(pid, 0); // Check if still alive
+          await new Promise((r) => setTimeout(r, 200));
+        } catch {
+          break; // Dead — good
+        }
+      }
+    }
+
+    // Ensure status is updated even if exit handler didn't fire
+    if (inst && inst.status !== "stopped" && inst.status !== "failed") {
+      inst.status = "stopped";
+      inst.exitedAt = new Date().toISOString();
+      savePids();
+      notifyRunningState();
+      upsertSession({
+        projectId: inst.projectId,
+        lastStoppedAt: inst.exitedAt,
+        lastStatus: "stopped",
+        lastError: null,
+      });
+    }
+  },
+
+  async stopAll(): Promise<void> {
+    const ids = [...RUNNING.keys()];
+    for (const id of ids) {
+      try {
+        await this.stop(id);
+      } catch {
+        // ignore
+      }
+    }
+  },
+
+  listRunning(): RunningInstance[] {
+    return Array.from(RUNNING.values()).filter(
+      (i) => i.status === "running" || i.status === "starting",
+    );
+  },
+
+  listAll(): RunningInstance[] {
+    return listAllInstances();
+  },
+};

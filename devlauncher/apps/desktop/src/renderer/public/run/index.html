@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RunMyRepo Launcher</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b1020; color: #e5e7eb; margin: 0; }
+      .wrap { max-width: 760px; margin: 48px auto; padding: 0 16px; }
+      .card { border: 1px solid #253047; border-radius: 12px; padding: 20px; background: #121a2f; }
+      .muted { color: #9ca3af; font-size: 14px; }
+      .btn { display: inline-block; padding: 10px 14px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-right: 8px; }
+      .btn-primary { background: #22c55e; color: #08120c; }
+      .btn-outline { border: 1px solid #374151; color: #e5e7eb; }
+      code { background: #0f172a; padding: 2px 6px; border-radius: 6px; }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card">
+        <h1>Open in RunMyRepo</h1>
+        <p class="muted" id="repoText">Preparing launch…</p>
+        <p class="muted">We will detect framework, ports, prerequisites, and setup complexity before launch.</p>
+        <div id="fallback" class="hidden">
+          <h2>RunMyRepo isn't installed yet</h2>
+          <p class="muted">Download it for your platform, then click the button again.</p>
+          <a class="btn btn-primary" href="https://runmyrepo.com/download">Download RunMyRepo</a>
+          <a class="btn btn-outline" id="retryBtn" href="#">Try again</a>
+        </div>
+      </div>
+    </div>
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const repo = params.get('repo') || '';
+      const fullRepoUrl = repo.startsWith('http') ? repo : `https://github.com/${repo}`;
+      const protocolUrl = `runmyrepo://run?url=${encodeURIComponent(fullRepoUrl)}`;
+      const repoText = document.getElementById('repoText');
+      const fallback = document.getElementById('fallback');
+      const retryBtn = document.getElementById('retryBtn');
+
+      repoText.textContent = repo ? `Repository: ${repo}` : 'No repository specified.';
+      retryBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        window.location.href = protocolUrl;
+      });
+
+      if (repo) {
+        const start = Date.now();
+        window.location.href = protocolUrl;
+        setTimeout(() => {
+          const elapsed = Date.now() - start;
+          if (elapsed >= 1900) fallback.classList.remove('hidden');
+        }, 2000);
+      } else {
+        fallback.classList.remove('hidden');
+      }
+    </script>
+  </body>
+</html>

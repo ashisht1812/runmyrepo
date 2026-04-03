@@ -1,0 +1,113 @@
+import { ipcMain, shell, app } from 'electron';
+import { getDbPath, getSettingsPath } from '../infra/paths.js';
+import { getDb } from '../infra/db.js';
+import { saveSettings } from '../services/config-service.js';
+import { clearAllCache, getCacheStats } from '../services/cache-service.js';
+import { appSettingsSchema } from '@devlauncher/shared';
+import { getMainWindow } from '../window.js';
+import { processService } from '../services/process-service.js';
+
+async function stopAllRunningProcesses(): Promise<void> {
+  for (const inst of processService.listRunning()) {
+    try {
+      await processService.stop(inst.id);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function deleteProjectCatalogRows(database: ReturnType<typeof getDb>): void {
+  database.exec(`
+    DELETE FROM running_instances;
+    DELETE FROM launch_profiles;
+    DELETE FROM project_sessions;
+    DELETE FROM project_setup_state;
+    DELETE FROM projects;
+  `);
+}
+
+function notifyCatalogChanged(): void {
+  const win = getMainWindow();
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('inventory:changed', {});
+  }
+}
+
+const APP_VERSION = '0.1.0';
+
+export function registerAppIpc(): void {
+  ipcMain.handle('app:setWindowTitle', (_event, title: string) => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) win.setTitle(title || 'runmyrepo');
+  });
+
+  ipcMain.handle('app:getInfo', async () => {
+    const versions = process.versions;
+    const dbPath = getDbPath();
+    const configPath = getSettingsPath();
+    return {
+      version: APP_VERSION,
+      electron: versions.electron ?? '—',
+      node: versions.node ?? '—',
+      chromium: versions.chrome ?? '—',
+      sqlite: 'better-sqlite3',
+      os: process.platform,
+      dbPath,
+      configPath,
+    };
+  });
+
+  ipcMain.handle('app:openDataFolder', async () => {
+    const dir = app.getPath('userData');
+    await shell.openPath(dir);
+  });
+
+  ipcMain.handle('app:clearProjectCatalog', async () => {
+    await stopAllRunningProcesses();
+    const database = getDb();
+    deleteProjectCatalogRows(database);
+    clearAllCache();
+    notifyCatalogChanged();
+    return { ok: true };
+  });
+
+  ipcMain.handle('app:resetAll', async () => {
+    await stopAllRunningProcesses();
+    const database = getDb();
+    deleteProjectCatalogRows(database);
+    database.exec(`DELETE FROM scan_roots;`);
+    clearAllCache();
+    const defaults = appSettingsSchema.parse({});
+    saveSettings(defaults);
+    notifyCatalogChanged();
+    return { ok: true };
+  });
+
+  ipcMain.handle('app:clearCache', () => {
+    clearAllCache();
+  });
+
+  ipcMain.handle('app:getCacheStats', () => {
+    return getCacheStats();
+  });
+
+  ipcMain.handle('app:checkUpdates', async () => {
+    try {
+      const res = await fetch(
+        'https://api.github.com/repos/your-org/runmyrepo/releases/latest',
+        { headers: { Accept: 'application/vnd.github.v3+json' } }
+      );
+      if (!res.ok) return { current: APP_VERSION, latest: APP_VERSION, downloadUrl: null };
+      const data = (await res.json()) as { tag_name?: string; html_url?: string };
+      const latest = data.tag_name?.replace(/^v/, '') ?? APP_VERSION;
+      return {
+        current: APP_VERSION,
+        latest,
+        downloadUrl: latest !== APP_VERSION ? data.html_url ?? null : null,
+      };
+    } catch {
+      return { current: APP_VERSION, latest: APP_VERSION, downloadUrl: null };
+    }
+  });
+}

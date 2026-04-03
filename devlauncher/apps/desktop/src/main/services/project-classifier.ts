@@ -1,0 +1,642 @@
+import fs from "node:fs";
+import path from "node:path";
+
+export type ProjectClassificationType =
+  | "app"
+  | "library"
+  | "monorepo"
+  | "static"
+  | "unknown";
+
+export interface ProjectClassification {
+  type: ProjectClassificationType;
+  confidence: number; // 0-1
+  reason: string;
+  suggestion?: string;
+  exampleDirs?: string[];
+  monorepoStructure?: boolean;
+}
+
+function fileExists(p: string): boolean {
+  try {
+    return fs.existsSync(p);
+  } catch {
+    return false;
+  }
+}
+
+function safeReadJson(p: string): unknown | null {
+  try {
+    const raw = fs.readFileSync(p, "utf-8");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function readUtf8(p: string): string | null {
+  try {
+    return fs.readFileSync(p, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+function npmPackageShortName(pkg: unknown): string | null {
+  if (!pkg || typeof pkg !== "object") return null;
+  const n = (pkg as { name?: unknown }).name;
+  if (typeof n !== "string") return null;
+  return n.replace(/^@[^/]+\//, "").toLowerCase().trim();
+}
+
+const NPM_FRAMEWORK_SOURCE_NAMES = new Set([
+  "express",
+  "fastify",
+  "hono",
+  "koa",
+]);
+
+/** PEP 621 / flit-style name in pyproject.toml */
+function inferPythonDistributionName(projectPath: string): string | null {
+  const pp = readUtf8(path.join(projectPath, "pyproject.toml"));
+  if (!pp) return null;
+  const projectBlock = /\[project\][\s\S]*?(?=\n\[|\Z)/i.exec(pp);
+  const block = projectBlock ? projectBlock[0] : pp;
+  const m = block.match(/^\s*name\s*=\s*["']([^"']+)["']/im);
+  return m ? m[1]!.trim().toLowerCase() : null;
+}
+
+/** True if requirements.txt / Pipfile lists `pkg` as a dependency (not a comment). */
+function requirementsListHasPackage(
+  content: string | null,
+  pkg: string,
+): boolean {
+  if (!content) return false;
+  const n = pkg.toLowerCase();
+  const lines = content.split(/\r?\n/);
+  for (const line of lines) {
+    const stripped = line.trim();
+    if (!stripped || stripped.startsWith("#")) continue;
+    if (/^-\s*r\b/i.test(stripped) || /^--/.test(stripped)) continue;
+    const head = stripped
+      .split(/[\s<[>=!~;]/)[0]
+      ?.trim()
+      .toLowerCase();
+    if (!head) continue;
+    if (head.replace(/_/g, "-") === n.replace(/_/g, "-")) return true;
+  }
+  return false;
+}
+
+const PYTHON_WEB_RUN_PACKAGES = [
+  "fastapi",
+  "flask",
+  "uvicorn",
+  "gunicorn",
+  "hypercorn",
+  "granian",
+  "streamlit",
+  "gradio",
+  "django",
+  "starlette",
+  "litestar",
+  "quart",
+  "sanic",
+] as const;
+
+/** Flask/FastAPI/etc. in manifests → runnable app even without main.py at repo root. */
+function pythonDepsSuggestRunnableApp(projectPath: string): boolean {
+  const req = readUtf8(path.join(projectPath, "requirements.txt"));
+  const pip = readUtf8(path.join(projectPath, "Pipfile"));
+  const pp = readUtf8(path.join(projectPath, "pyproject.toml"));
+  for (const pkg of PYTHON_WEB_RUN_PACKAGES) {
+    if (
+      requirementsListHasPackage(req, pkg) ||
+      requirementsListHasPackage(pip, pkg)
+    ) {
+      return true;
+    }
+    if (pp && new RegExp(`\\b${pkg}\\b`, "i").test(pp)) return true;
+  }
+  return false;
+}
+
+function hasPythonAppEntryFile(projectPath: string): boolean {
+  const rootNames = [
+    "app.py",
+    "main.py",
+    "wsgi.py",
+    "asgi.py",
+    "__main__.py",
+    "run.py",
+    "server.py",
+  ];
+  if (rootNames.some((f) => fileExists(path.join(projectPath, f)))) return true;
+  const nested = [
+    "src/main.py",
+    "src/app.py",
+    "app/main.py",
+    "backend/main.py",
+    "api/main.py",
+  ];
+  return nested.some((rel) =>
+    fileExists(path.join(projectPath, ...rel.split("/"))),
+  );
+}
+
+function countPackageJsonUnder(dir: string, maxDepth1Only = true): number {
+  if (!fileExists(dir)) return 0;
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    let count = 0;
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      const sub = path.join(dir, e.name);
+      const candidate = path.join(sub, "package.json");
+      if (fileExists(candidate)) count++;
+      if (!maxDepth1Only) count += countPackageJsonUnder(sub, false);
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function countRootChildPackageJson(projectPath: string): number {
+  try {
+    const entries = fs.readdirSync(projectPath, { withFileTypes: true });
+    let count = 0;
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      if (e.name === "node_modules" || e.name === ".git") continue;
+      const candidate = path.join(projectPath, e.name, "package.json");
+      if (fileExists(candidate)) count++;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function getExamplesCandidateDirs(projectPath: string): string[] {
+  const dirs = ["examples", "example", "sample", "samples"];
+  return dirs
+    .map((d) => path.join(projectPath, d))
+    .filter((p) => fileExists(p));
+}
+
+/** True when package.json has scripts for local development/verification (e.g. npm test). */
+function hasNpmWorkflowScript(scripts: Record<string, unknown>): boolean {
+  const keys = Object.keys(scripts);
+  const primary = [
+    "test",
+    "pretest",
+    "lint",
+    "typecheck",
+    "check",
+    "ci",
+    "coverage",
+  ];
+  if (primary.some((k) => typeof scripts[k] === "string")) return true;
+  return keys.some(
+    (k) =>
+      k.startsWith("test:") ||
+      k.startsWith("lint:") ||
+      k.startsWith("typecheck:"),
+  );
+}
+
+export function classifyProject(projectPath: string): ProjectClassification {
+  const pkgPath = path.join(projectPath, "package.json");
+  const pyProjectPath = path.join(projectPath, "pyproject.toml");
+  const requirementsPath = path.join(projectPath, "requirements.txt");
+  const setupPyPath = path.join(projectPath, "setup.py");
+  const cargoPath = path.join(projectPath, "Cargo.toml");
+  const goModPath = path.join(projectPath, "go.mod");
+
+  const dockerfilePath = path.join(projectPath, "Dockerfile");
+  const dockerComposePath = path.join(projectPath, "docker-compose.yml");
+  const dockerComposeYamlPath = path.join(projectPath, "docker-compose.yaml");
+  const composeAlt1 = fileExists(path.join(projectPath, "compose.yml"));
+  const composeAlt2 = fileExists(path.join(projectPath, "compose.yaml"));
+
+  // Monorepo signals: packages/ or apps/ with multiple package.json files,
+  // or workspace tools in root (turbo.json, workspaces).
+  const packagesCount = countPackageJsonUnder(
+    path.join(projectPath, "packages"),
+  );
+  const appsCount = countPackageJsonUnder(path.join(projectPath, "apps"));
+  const rootChildPackagesCount = countRootChildPackageJson(projectPath);
+  const turboJson = fileExists(path.join(projectPath, "turbo.json"));
+  const pnpmWorkspace = fileExists(
+    path.join(projectPath, "pnpm-workspace.yaml"),
+  );
+  const lernaJson = fileExists(path.join(projectPath, "lerna.json"));
+  const rootPkg = fileExists(pkgPath) ? (safeReadJson(pkgPath) as any) : null;
+  const hasWorkspaces =
+    rootPkg &&
+    typeof rootPkg === "object" &&
+    (Array.isArray((rootPkg as any).workspaces) ||
+      typeof (rootPkg as any).workspaces === "object");
+
+  const hasDockerConfig =
+    fileExists(dockerfilePath) ||
+    fileExists(dockerComposePath) ||
+    fileExists(dockerComposeYamlPath) ||
+    composeAlt1 ||
+    composeAlt2;
+  if (hasDockerConfig) {
+    return {
+      type: "app",
+      confidence: 0.9,
+      reason: "Docker configuration found",
+    };
+  }
+
+  // Static detection: root index.html / public entry points.
+  const indexHtml = path.join(projectPath, "index.html");
+  const publicIndex = fileExists(
+    path.join(projectPath, "public", "index.html"),
+  );
+  const hasStaticEntrypoint = fileExists(indexHtml) || publicIndex;
+  if (hasStaticEntrypoint) {
+    return {
+      type: "static",
+      confidence: 0.8,
+      reason: "Static HTML entry point found",
+    };
+  }
+
+  const pkgJson = rootPkg;
+  const scripts: Record<string, unknown> =
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    pkgJson.scripts &&
+    typeof pkgJson.scripts === "object"
+      ? (pkgJson.scripts as Record<string, unknown>)
+      : {};
+  const hasPkgScripts = Object.keys(scripts).length > 0;
+
+  const hasStartScript = ["start", "dev", "serve", "develop"].some(
+    (k) => typeof scripts[k] === "string",
+  );
+  const hasBuildLikeScript = ["build", "compile"].some(
+    (k) => typeof scripts[k] === "string",
+  );
+  const hasMonorepoSignals =
+    packagesCount + appsCount >= 2 ||
+    rootChildPackagesCount >= 2 ||
+    turboJson ||
+    hasWorkspaces ||
+    pnpmWorkspace ||
+    lernaJson;
+
+  if (hasMonorepoSignals && hasStartScript) {
+    return {
+      type: "app",
+      confidence: 0.8,
+      reason:
+        "Root package.json defines a runnable script (including turbo/pnpm workspace orchestration)",
+      suggestion:
+        "This repo has monorepo structure; you can run from the root or open a specific package folder.",
+      monorepoStructure: true,
+    };
+  }
+  if (hasMonorepoSignals) {
+    return {
+      type: "monorepo",
+      confidence: 0.85,
+      reason: turboJson
+        ? "turbo.json detected (monorepo)"
+        : pnpmWorkspace
+          ? "pnpm-workspace.yaml detected (monorepo)"
+          : lernaJson
+            ? "lerna.json detected (monorepo)"
+            : hasWorkspaces
+              ? "package.json workspaces detected (monorepo)"
+              : "Multiple package.json files in packages/ or apps/",
+      suggestion:
+        "This repo looks like a workspace. Pick which package/app you want to run.",
+      monorepoStructure: true,
+    };
+  }
+
+  const npmShort = npmPackageShortName(pkgJson);
+  const hasExportsOrMainEarly =
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    (typeof (pkgJson as { main?: unknown }).main === "string" ||
+      typeof (pkgJson as { exports?: unknown }).exports !== "undefined" ||
+      typeof (pkgJson as { module?: unknown }).module === "string");
+
+  if (
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    hasExportsOrMainEarly &&
+    !hasStartScript
+  ) {
+    const isPrivate = (pkgJson as { private?: unknown }).private === true;
+    if (!isPrivate) {
+      return {
+        type: "library",
+        confidence: 0.75,
+        reason:
+          "Published npm package (main/exports/module) with no dev/start/serve script",
+        suggestion:
+          "This is a library package. Use examples/ or a consuming app to run it.",
+        exampleDirs: getExamplesCandidateDirs(projectPath),
+      };
+    }
+  }
+
+  if (
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    hasStartScript &&
+    hasExportsOrMainEarly
+  ) {
+    const devScript = String(
+      scripts.dev ??
+        scripts.start ??
+        scripts.serve ??
+        scripts.develop ??
+        "",
+    );
+    if (
+      /\b(?:docs|storybook|test|example|playground|demo|vitest|jest|mocha|tap|cypress|playwright)\b/i.test(
+        devScript,
+      )
+    ) {
+      return {
+        type: "library",
+        confidence: 0.7,
+        reason:
+          "Package has dev/start script oriented to docs, tests, or examples—not a primary app server",
+        exampleDirs: getExamplesCandidateDirs(projectPath),
+      };
+    }
+  }
+
+  if (
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    hasStartScript &&
+    hasExportsOrMainEarly &&
+    npmShort &&
+    NPM_FRAMEWORK_SOURCE_NAMES.has(npmShort)
+  ) {
+    return {
+      type: "library",
+      confidence: 0.78,
+      reason: `npm package "${npmShort}" is a known HTTP framework source (start/dev is for tooling or examples)`,
+      exampleDirs: getExamplesCandidateDirs(projectPath),
+    };
+  }
+
+  // CLI packages can run even without a "start" script.
+  const hasBin = !!(
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    (pkgJson.bin != null ||
+      typeof pkgJson.bin === "string" ||
+      typeof pkgJson.bin === "object")
+  );
+
+  // json-server repo itself is the package source; without a start/dev script it should be treated as a library.
+  if (
+    pkgJson &&
+    typeof pkgJson === "object" &&
+    typeof (pkgJson as any).name === "string" &&
+    (pkgJson as any).name.toLowerCase().includes("json-server") &&
+    !hasStartScript
+  ) {
+    return {
+      type: "library",
+      confidence: 0.9,
+      reason:
+        "Package source repo (json-server) with no runnable start/dev script",
+      suggestion:
+        "This is the json-server package source. To run json-server, install it in another project (or run an example).",
+      exampleDirs: getExamplesCandidateDirs(projectPath),
+    };
+  }
+
+  // Strong library signal: publishable package metadata with no dev server intent.
+  if (pkgJson && typeof pkgJson === "object") {
+    const isPrivate = (pkgJson as any).private === true;
+    const hasVersion = typeof (pkgJson as any).version === "string";
+    const hasName = typeof (pkgJson as any).name === "string";
+    const hasFilesField = Array.isArray((pkgJson as any).files);
+    const hasPublishConfig = typeof (pkgJson as any).publishConfig === "object";
+    const hasExportsOrMain =
+      typeof (pkgJson as any).main === "string" ||
+      typeof (pkgJson as any).exports !== "undefined" ||
+      typeof (pkgJson as any).module === "string";
+
+    if (
+      !isPrivate &&
+      hasName &&
+      hasVersion &&
+      !hasStartScript &&
+      !hasBin &&
+      !hasNpmWorkflowScript(scripts) &&
+      (hasFilesField || hasPublishConfig || hasExportsOrMain)
+    ) {
+      return {
+        type: "library",
+        confidence: 0.9,
+        reason: "Publishable package (name/version) with no start/dev script",
+        suggestion:
+          "This is a package, not an app. Browse the source, or look for runnable examples.",
+        exampleDirs: getExamplesCandidateDirs(projectPath),
+      };
+    }
+  }
+  if (hasPkgScripts && hasStartScript) {
+    return {
+      type: "app",
+      confidence: 0.8,
+      reason: "package.json defines a start/dev/serve script",
+    };
+  }
+  if (hasBin) {
+    return {
+      type: "app",
+      confidence: 0.75,
+      reason: "package.json defines a CLI entry (bin)",
+    };
+  }
+
+  // Python app entry points (very lightweight heuristics).
+  if (
+    fileExists(pyProjectPath) ||
+    fileExists(requirementsPath) ||
+    fileExists(setupPyPath)
+  ) {
+    // Django-style apps often have manage.py
+    if (fileExists(path.join(projectPath, "manage.py"))) {
+      return {
+        type: "app",
+        confidence: 0.7,
+        reason: "manage.py detected (likely runnable dev server)",
+      };
+    }
+
+    if (hasPythonAppEntryFile(projectPath)) {
+      return {
+        type: "app",
+        confidence: 0.65,
+        reason: "Python entry module detected (root or common src/ layout)",
+      };
+    }
+
+    const pyDist = inferPythonDistributionName(projectPath);
+    if (pyDist) {
+      const norm = pyDist.replace(/_/g, "-");
+      for (const pkg of PYTHON_WEB_RUN_PACKAGES) {
+        if (norm === pkg.replace(/_/g, "-")) {
+          return {
+            type: "library",
+            confidence: 0.82,
+            reason: `Python distribution "${pyDist}" matches web framework package name (likely framework source, not an app using it)`,
+            exampleDirs: getExamplesCandidateDirs(projectPath),
+          };
+        }
+      }
+    }
+
+    if (pythonDepsSuggestRunnableApp(projectPath)) {
+      return {
+        type: "app",
+        confidence: 0.78,
+        reason:
+          "Python web stack in requirements/pyproject (e.g. Flask, FastAPI, uvicorn)",
+      };
+    }
+
+    return {
+      type: "library",
+      confidence: 0.8,
+      reason: "Python project detected but no obvious app entry point",
+      suggestion:
+        "This looks like a library. Look for an example app under `examples/` or check the README for runnable instructions.",
+      exampleDirs: getExamplesCandidateDirs(projectPath),
+    };
+  }
+
+  // Go app: only root main.go or cmd/** with package main (not examples/ elsewhere).
+  if (fileExists(goModPath)) {
+    const goFileHasPackageMain = (file: string): boolean => {
+      const raw = readUtf8(file);
+      return !!(raw && /package\s+main\b/.test(raw));
+    };
+
+    const hasMainUnderDir = (dir: string, maxDepth: number): boolean => {
+      if (maxDepth < 0 || !fileExists(dir)) return false;
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return false;
+      }
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (hasMainUnderDir(full, maxDepth - 1)) return true;
+          continue;
+        }
+        if (!e.isFile() || !e.name.endsWith(".go")) continue;
+        if (goFileHasPackageMain(full)) return true;
+      }
+      return false;
+    };
+
+    const rootMainGo = path.join(projectPath, "main.go");
+    const hasGoMain =
+      (fileExists(rootMainGo) && goFileHasPackageMain(rootMainGo)) ||
+      hasMainUnderDir(path.join(projectPath, "cmd"), 12);
+    if (hasGoMain)
+      return {
+        type: "app",
+        confidence: 0.75,
+        reason: "Go binary entry (package main in root main.go or under cmd/)",
+      };
+    return {
+      type: "library",
+      confidence: 0.7,
+      reason: "Go module without root main.go or cmd/ main package",
+      suggestion: "This looks like a library. Try examples/ if present.",
+      exampleDirs: getExamplesCandidateDirs(projectPath),
+    };
+  }
+
+  // Rust: Cargo.toml but no binary target => library.
+  if (fileExists(cargoPath)) {
+    const raw = (() => {
+      try {
+        return fs.readFileSync(cargoPath, "utf-8");
+      } catch {
+        return "";
+      }
+    })();
+    const hasBinTarget =
+      /\[\[bin\]\]/.test(raw) ||
+      fileExists(path.join(projectPath, "src", "main.rs")) ||
+      fileExists(path.join(projectPath, "src", "bin"));
+    if (hasBinTarget)
+      return {
+        type: "app",
+        confidence: 0.7,
+        reason: "Rust binary target detected (bin/main.rs)",
+      };
+    return {
+      type: "library",
+      confidence: 0.85,
+      reason: "Cargo.toml has no [[bin]] (library crate)",
+    };
+  }
+
+  // General JS/TS: if package exists but no start/dev/serve, assume library.
+  if (pkgJson) {
+    const hasExportsOrMain =
+      typeof (pkgJson as any).main === "string" ||
+      typeof (pkgJson as any).exports !== "undefined" ||
+      typeof (pkgJson as any).module === "string";
+    if (hasExportsOrMain || hasBuildLikeScript) {
+      if (hasNpmWorkflowScript(scripts)) {
+        return {
+          type: "app",
+          confidence: 0.72,
+          reason:
+            "Library-style package with test/verify scripts (npm test, lint, etc.)",
+          suggestion:
+            "Use Run for the default script (often tests), or pick another from the Scripts tab.",
+          exampleDirs: getExamplesCandidateDirs(projectPath),
+        };
+      }
+      const suggestion = getExamplesCandidateDirs(projectPath).length
+        ? "This is a package, not an app. Check `examples/` for runnable projects."
+        : "This is a package, not an app. Check the README for runnable instructions or examples.";
+      return {
+        type: "library",
+        confidence: 0.8,
+        reason: "No runnable scripts detected in package.json",
+        suggestion,
+        exampleDirs: getExamplesCandidateDirs(projectPath),
+      };
+    }
+    return {
+      type: "unknown",
+      confidence: 0.2,
+      reason: "Unable to infer runnable entry points",
+      suggestion: "Check the README for setup instructions.",
+    };
+  }
+
+  return {
+    type: "unknown",
+    confidence: 0.1,
+    reason: "No package manifests detected",
+    suggestion: "Check the README for setup instructions.",
+  };
+}
