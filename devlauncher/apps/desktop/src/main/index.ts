@@ -15,6 +15,7 @@ import { getSettings } from './services/config-service.js';
 import { startWatching, stopWatching } from './services/watch-service.js';
 import { cleanOrphans, processService } from './services/process-service.js';
 import { logger } from './infra/logger.js';
+import { runAutoTestReal } from './auto-test.js';
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
@@ -52,10 +53,23 @@ if (gotTheLock) {
 }
 
 app.whenReady().then(() => {
+  if (process.argv.includes('--auto-test')) {
+    void runAutoTestReal()
+      .then(() => {
+        app.quit();
+      })
+      .catch((err) => {
+        logger.error('[runmyrepo] auto-test failed', err);
+        app.exit(1);
+      });
+    return;
+  }
+
   cleanOrphans();
   if (process.defaultApp) {
-    if (process.argv.length >= 2) {
-      app.setAsDefaultProtocolClient('runmyrepo', process.execPath, [path.resolve(process.argv[1])]);
+    const mainScript = process.argv[1];
+    if (mainScript) {
+      app.setAsDefaultProtocolClient('runmyrepo', process.execPath, [path.resolve(mainScript)]);
     }
   } else {
     app.setAsDefaultProtocolClient('runmyrepo');

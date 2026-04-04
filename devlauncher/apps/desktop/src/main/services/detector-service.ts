@@ -315,6 +315,16 @@ export async function detect(
       return enrichNodeWebAppFromReadmeCrosscheck(result, readFile);
     }
   }
+  if (hasStrongRootSignal(signature)) {
+    return {
+      type: "unknown",
+      framework: null,
+      language: null,
+      confidence: 0.35,
+      suggestedLaunchProfiles: [],
+      metadata: {},
+    };
+  }
   return null;
 }
 

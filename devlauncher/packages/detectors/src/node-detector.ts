@@ -42,6 +42,31 @@ function inferFramework(pkg: PackageJson): {
   const hasNx = keys.some((k) => k === "nx" || k.startsWith("@nx/"));
   const hasTurbo = keys.some((k) => k === "turbo");
   const hasLerna = keys.some((k) => k === "lerna");
+  const hasElectron = keys.some(
+    (k) =>
+      k === "electron" ||
+      k === "electron-builder" ||
+      k === "electron-forge" ||
+      k === "electron-vite",
+  );
+  const hasTauri =
+    keys.some((k) => k.startsWith("@tauri-apps/")) ||
+    Object.values(pkg.scripts ?? {}).some((s) => /\btauri\b/i.test(s));
+
+  if (hasElectron) {
+    return {
+      type: "generic_desktop_app",
+      framework: "Electron",
+      flags: { hasNx, hasTurbo, hasLerna },
+    };
+  }
+  if (hasTauri) {
+    return {
+      type: "generic_desktop_app",
+      framework: "Tauri",
+      flags: { hasNx, hasTurbo, hasLerna },
+    };
+  }
 
   if (keys.some((k) => k === "next"))
     return {

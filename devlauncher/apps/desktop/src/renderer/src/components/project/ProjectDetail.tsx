@@ -2,9 +2,11 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import {
   enrichSetupBlockedLaunchError,
   getLaunchBlockedReason,
+  resolveRunningInstanceRuntimeMode,
   type Project,
   type LaunchProfile,
   type RunningInstance,
+  type RunningInstanceRuntimeMode,
   type ProjectHealth,
   type SetupPlan,
   type HealthCheckIssue,
@@ -47,6 +49,12 @@ const TYPE_LABELS: Record<string, string> = {
   generic_desktop_app: "Desktop",
   docs_playbook: "Docs / Playbook",
   unknown: "Unknown",
+};
+
+const RUNTIME_LABELS: Record<RunningInstanceRuntimeMode, string> = {
+  http: "Web",
+  process: "Process",
+  task: "Task",
 };
 
 function formatDate(s: string | null): string {
@@ -696,6 +704,12 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     lastSession?.lastPort != null && lastSession.lastPort >= 0
       ? lastSession.lastPort
       : null;
+  const runtimeMode = resolveRunningInstanceRuntimeMode(
+    project.type,
+    activeProfile,
+    runningForProject ?? instanceForProject,
+  );
+  const runtimeLabel = RUNTIME_LABELS[runtimeMode];
   const lastRunLabel =
     safeLastPort != null
       ? `Last run ${relativeTime(project.lastRunAt ?? project.lastOpenedAt)} on :${safeLastPort}`
@@ -940,11 +954,26 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
             </button>
           </div>
         )}
+        {panelState === "running" && !mainUrl && (
+          <div className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-4">
+            <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
+              Process is running
+            </p>
+            <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
+              {runtimeMode === "task"
+                ? "This launch profile runs as a task, not a browser app."
+                : "This launch profile runs as a local process and does not expose a web URL."}
+            </p>
+          </div>
+        )}
 
         {/* Tech tags: Node (purple), React (green), TypeScript (teal) */}
         <div className="flex flex-wrap gap-1.5">
           <span className="rounded-md bg-[rgb(var(--color-accent-bg))]/50 px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-accent))]">
             {TYPE_LABELS[project.type] ?? project.type}
+          </span>
+          <span className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] font-medium text-white/70">
+            {runtimeLabel}
           </span>
           {project.framework && (
             <span className="rounded-md bg-[rgb(var(--color-success))]/20 px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-success))]">
@@ -1410,15 +1439,19 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                   </div>
                   <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
                     <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
-                      Last port
+                      Runtime
                     </p>
-                    <p className="mt-1 font-mono text-[13px] font-medium text-[rgb(var(--color-text))]">
-                      {safeLastPort != null ? `:${safeLastPort}` : "—"}
+                    <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
+                      {runtimeLabel}
                     </p>
                     <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
-                      {project.framework
-                        ? `${project.framework} dev server`
-                        : "Auto-detect"}
+                      {runtimeMode === "http"
+                        ? safeLastPort != null
+                          ? `Last port :${safeLastPort}`
+                          : "HTTP/browser launch"
+                        : runtimeMode === "task"
+                          ? "Command/task launch"
+                          : "Process/desktop launch"}
                     </p>
                   </div>
                   <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">

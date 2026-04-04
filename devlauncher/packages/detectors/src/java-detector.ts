@@ -129,6 +129,19 @@ export const javaDetector: Detector = async ({ signature, readFile }) => {
         expectedUrls: [`http://localhost:${port}`],
         isDefault: true,
       });
+    } else if (framework === "Micronaut" || framework === "Jakarta EE") {
+      profiles.push({
+        name: "run",
+        kind: "command",
+        command: cmd,
+        args: ["compile", "exec:java"],
+        exePath: null,
+        workingDirectory: ".",
+        env: {},
+        expectedPorts: [port],
+        expectedUrls: [`http://localhost:${port}`],
+        isDefault: true,
+      });
     } else {
       profiles.push({
         name: "run",
@@ -172,6 +185,23 @@ export const javaDetector: Detector = async ({ signature, readFile }) => {
         kind: "command",
         command: cmd,
         args: ["quarkusDev"],
+        exePath: null,
+        workingDirectory: ".",
+        env: {},
+        expectedPorts: [port],
+        expectedUrls: [`http://localhost:${port}`],
+        isDefault: true,
+      });
+    } else if (
+      framework === "Micronaut" ||
+      framework === "Ktor" ||
+      framework === "Jakarta EE"
+    ) {
+      profiles.push({
+        name: "run",
+        kind: "command",
+        command: cmd,
+        args: ["run"],
         exePath: null,
         workingDirectory: ".",
         env: {},

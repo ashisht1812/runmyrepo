@@ -62,8 +62,8 @@ export const rubyDetector: Detector = async ({ folderPath, signature, readFile }
       exePath: null,
       workingDirectory: '.',
       env: {},
-      expectedPorts: [],
-      expectedUrls: [],
+      expectedPorts: [3000, 4567, 9292],
+      expectedUrls: ['http://localhost:3000', 'http://localhost:4567', 'http://localhost:9292'],
       isDefault: true,
     });
   }

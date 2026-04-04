@@ -11,6 +11,8 @@ export type RunningInstanceStatus =
   | 'failed'
   | 'stopped';
 
+export type RunningInstanceRuntimeMode = 'http' | 'process' | 'task';
+
 export interface RunningInstance {
   id: string;
   projectId: string;
@@ -25,6 +27,7 @@ export interface RunningInstance {
 
   detectedPorts: number[];
   readyUrls: string[];
+  runtimeMode?: RunningInstanceRuntimeMode;
 
   logFilePath: string | null;
   lastError: string | null;

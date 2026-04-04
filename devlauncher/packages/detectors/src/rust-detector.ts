@@ -39,7 +39,7 @@ export const rustDetector: Detector = async ({ signature, readFile }) => {
     type = 'rust_web_app';
   } else if (deps.includes('tauri')) {
     framework = 'Tauri';
-    type = 'rust_cli';
+    type = 'generic_desktop_app';
   }
 
   const port = type === 'rust_web_app' ? 8080 : 0;

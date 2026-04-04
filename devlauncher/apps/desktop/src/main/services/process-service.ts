@@ -16,6 +16,7 @@ import type { LaunchProfile, RunningInstance } from "@devlauncher/shared";
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,
+  inferLaunchRuntimeMode,
 } from "@devlauncher/shared";
 import { Notification, app } from "electron";
 import { getMainWindow } from "../window.js";
@@ -351,6 +352,15 @@ function normalizeFrameworkKey(
   if (k.includes("django")) return "django";
   if (k.includes("streamlit")) return "streamlit";
   if (k.includes("gradio")) return "gradio";
+  if (k.includes("spring")) return "spring";
+  if (k.includes("quarkus")) return "quarkus";
+  if (k.includes("micronaut")) return "micronaut";
+  if (k.includes("jakarta")) return "jakarta";
+  if (k.includes("ktor")) return "ktor";
+  if (k.includes("rails")) return "rails";
+  if (k.includes("sinatra")) return "sinatra";
+  if (k.includes("hanami")) return "hanami";
+  if (k.includes("ruby")) return "ruby";
   if (k.includes("gatsby")) return "react";
   if (k.includes("turborepo") || k === "turbo") return "turborepo";
   if (k === "nx") return "nx";
@@ -546,6 +556,7 @@ export const processService = {
         break;
       }
     }
+    const launchRuntimeMode = inferLaunchRuntimeMode(project.type, profile);
     const reservedPorts = getAssignedPorts();
     const avoid = new Set(
       (options.portsToAvoid ?? []).filter(
@@ -567,12 +578,13 @@ export const processService = {
         }
       }
 
-      const port = await findAvailablePort(reservedPorts, avoid);
+      const port =
+        launchRuntimeMode === "http"
+          ? await findAvailablePort(reservedPorts, avoid)
+          : null;
       const id = instanceId();
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PORT: String(port),
-      };
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      if (port != null) env.PORT = String(port);
       Object.assign(env, profile.env || {});
       env.PWD = cwd;
       const envFilePath = path.join(cwd, ".env");
@@ -664,6 +676,7 @@ export const processService = {
         frameworkKey === "astro" ||
         frameworkKey === "svelte";
       if (
+        port != null &&
         injectCliPortAfterPm &&
         isPackageManager &&
         (args.includes("dev") ||
@@ -684,14 +697,14 @@ export const processService = {
         .replace(/\.exe$/i, "")
         .replace(/\.cmd$/i, "")
         .toLowerCase();
-      if (resolvedBase === "python" || resolvedBase === "python3") {
+      if (port != null && (resolvedBase === "python" || resolvedBase === "python3")) {
         args = applyPythonPortArgs(args, port);
       }
 
       // .NET web: bind Kestrel to our chosen http port
       if (resolvedBase === "dotnet") {
         // If the profile expects web ports, assume web app
-        if (profile.expectedPorts?.length) {
+        if (port != null && profile.expectedPorts?.length) {
           env.ASPNETCORE_URLS = `http://localhost:${port}`;
         }
       }
@@ -754,8 +767,12 @@ export const processService = {
         startedAt: now,
         exitedAt: null,
         exitCode: null,
-        detectedPorts: [port],
-        readyUrls: [`http://localhost:${port}`],
+        detectedPorts: port != null ? [port] : [],
+        readyUrls:
+          launchRuntimeMode === "http" && port != null
+            ? [`http://localhost:${port}`]
+            : [],
+        runtimeMode: launchRuntimeMode,
         logFilePath: null,
         lastError: null,
       };
@@ -850,54 +867,89 @@ export const processService = {
         }
       });
 
-      // Smart port detection + progressive HTTP probing (avoids hardcoded port assumptions)
-      const probeStartAt = Date.now();
-      const mergedProbe = mergeProbeConfig(frameworkKey, DEFAULT_PROBE_CONFIG);
-      const candidatePorts = [
-        port,
-        ...getFallbackPortsForFramework(frameworkKey).filter((p) => p !== port),
-      ];
+      if (launchRuntimeMode === "http" && port != null) {
+        const probeStartAt = Date.now();
+        const mergedProbe = mergeProbeConfig(frameworkKey, DEFAULT_PROBE_CONFIG);
+        const candidatePorts = [
+          port,
+          ...getFallbackPortsForFramework(frameworkKey).filter((p) => p !== port),
+        ];
 
-      void (async () => {
-        try {
-          const inst = RUNNING.get(id);
-          if (!inst || inst.status !== "starting") return;
+        void (async () => {
+          try {
+            const inst = RUNNING.get(id);
+            if (!inst || inst.status !== "starting") return;
 
-          // 1) Try to detect port from initial stdout/stderr output (up to 15 seconds)
-          const stdoutDetected = await detectPortFromProcessOutput(child, {
-            timeoutMs: 15_000,
-          });
-          if (stdoutDetected?.port) {
-            const detectedPort = stdoutDetected.port;
-            logger.info(
-              "Port detected from stdout parse:",
-              detectedPort,
-              "for",
-              projectId,
-            );
-            inst.readyUrls = [`http://localhost:${detectedPort}`];
-            inst.detectedPorts = [detectedPort];
-            notifyRunningState();
-            upsertSession({ projectId, lastPort: detectedPort });
+            const stdoutDetected = await detectPortFromProcessOutput(child, {
+              timeoutMs: 15_000,
+            });
+            if (stdoutDetected?.port) {
+              const detectedPort = stdoutDetected.port;
+              logger.info(
+                "Port detected from stdout parse:",
+                detectedPort,
+                "for",
+                projectId,
+              );
+              inst.readyUrls = [`http://localhost:${detectedPort}`];
+              inst.detectedPorts = [detectedPort];
+              notifyRunningState();
+              upsertSession({ projectId, lastPort: detectedPort });
 
-            const remaining = Math.max(
-              0,
-              mergedProbe.maxWait - (Date.now() - probeStartAt),
-            );
+              const remaining = Math.max(
+                0,
+                mergedProbe.maxWait - (Date.now() - probeStartAt),
+              );
+              const cfg: LaunchProbeConfig = {
+                ...mergedProbe,
+                port: detectedPort,
+                probeSchedule: mergedProbe.probeSchedule,
+                maxWait: remaining > 0 ? remaining : 0,
+              };
+
+              const probeRes = await progressiveProbe(cfg, child, {
+                startAt: probeStartAt,
+                maxWaitMs: remaining,
+              });
+              const ok = probeRes.success && probeRes.statusCode != null;
+              if (ok) {
+                inst.status = "running";
+                inst.lastError = null;
+                inst.readyUrls = [`http://localhost:${detectedPort}`];
+                inst.detectedPorts = [detectedPort];
+                upsertSession({ projectId, lastPort: detectedPort });
+                notifyRunningState();
+                return;
+              }
+            }
+
+            const elapsed = Date.now() - probeStartAt;
+            const remaining = Math.max(0, mergedProbe.maxWait - elapsed);
             const cfg: LaunchProbeConfig = {
               ...mergedProbe,
-              port: detectedPort,
-              // Keep schedule anchored to process start time; progressiveProbe will skip past times.
               probeSchedule: mergedProbe.probeSchedule,
-              maxWait: remaining > 0 ? remaining : 0,
+              maxWait: remaining,
             };
 
-            const probeRes = await progressiveProbe(cfg, child, {
-              startAt: probeStartAt,
-              maxWaitMs: remaining,
-            });
-            const ok = probeRes.success && probeRes.statusCode != null;
-            if (ok) {
+            const probeRes = await progressiveProbePorts(
+              cfg,
+              child,
+              candidatePorts,
+              {
+                startAt: probeStartAt,
+                maxWaitMs: remaining,
+                httpTimeoutMs: 2000,
+              },
+            );
+
+            if (probeRes.success && probeRes.port) {
+              const detectedPort = probeRes.port;
+              logger.info(
+                "Port detected from progressive port probing:",
+                detectedPort,
+                "for",
+                projectId,
+              );
               inst.status = "running";
               inst.lastError = null;
               inst.readyUrls = [`http://localhost:${detectedPort}`];
@@ -906,84 +958,54 @@ export const processService = {
               notifyRunningState();
               return;
             }
-          }
 
-          // 2) Fallback: progressively probe likely framework ports until maxWait
-          const elapsed = Date.now() - probeStartAt;
-          const remaining = Math.max(0, mergedProbe.maxWait - elapsed);
-          const cfg: LaunchProbeConfig = {
-            ...mergedProbe,
-            probeSchedule: mergedProbe.probeSchedule,
-            maxWait: remaining,
-          };
-
-          const probeRes = await progressiveProbePorts(
-            cfg,
-            child,
-            candidatePorts,
-            {
-              startAt: probeStartAt,
-              maxWaitMs: remaining,
-              httpTimeoutMs: 2000,
-            },
-          );
-
-          if (probeRes.success && probeRes.port) {
-            const detectedPort = probeRes.port;
-            logger.info(
-              "Port detected from progressive port probing:",
-              detectedPort,
-              "for",
-              projectId,
-            );
-            inst.status = "running";
-            inst.lastError = null;
-            inst.readyUrls = [`http://localhost:${detectedPort}`];
-            inst.detectedPorts = [detectedPort];
-            upsertSession({ projectId, lastPort: detectedPort });
-            notifyRunningState();
-            return;
-          }
-
-          // 3) Give up if still starting
-          const instFinal = RUNNING.get(id);
-          if (instFinal && instFinal.status === "starting") {
-            // Prevent orphan processes from continuing in the background.
-            try {
-              child.kill("SIGTERM");
-            } catch {
-              // ignore
-            }
-            const probeSeconds = Math.round(mergedProbe.maxWait / 1000);
-            instFinal.lastError = enrichLaunchProbeTimeoutMessage(probeSeconds);
-            instFinal.diagnostics = diagnosticsFromMessage({
-              stage: "runtime",
-              taxonomyCode: "RUNTIME_READY_NOT_DETECTED",
-              message: instFinal.lastError,
-              attempts: [fullCommand],
-              nextAction:
-                "Confirm the app bound to a port; try another launch profile or check firewall.",
-            });
-            instFinal.status = "failed";
-            instFinal.exitedAt = new Date().toISOString();
-            logService.getTail(id, 100).then((tail) => {
-              const truncated =
-                tail.length > SESSION_ERROR_LOG_MAX_CHARS
-                  ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
-                  : tail || (instFinal.lastError ?? "");
-              upsertSession({
-                projectId,
-                lastStoppedAt: instFinal.exitedAt,
-                lastStatus: "error",
-                lastError: truncated,
+            const instFinal = RUNNING.get(id);
+            if (instFinal && instFinal.status === "starting") {
+              try {
+                child.kill("SIGTERM");
+              } catch {
+                // ignore
+              }
+              const probeSeconds = Math.round(mergedProbe.maxWait / 1000);
+              instFinal.lastError = enrichLaunchProbeTimeoutMessage(probeSeconds);
+              instFinal.diagnostics = diagnosticsFromMessage({
+                stage: "runtime",
+                taxonomyCode: "RUNTIME_READY_NOT_DETECTED",
+                message: instFinal.lastError,
+                attempts: [fullCommand],
+                nextAction:
+                  "Confirm the app bound to a port; try another launch profile or check firewall.",
               });
-            });
-            notifyRunningState();
+              instFinal.status = "failed";
+              instFinal.exitedAt = new Date().toISOString();
+              logService.getTail(id, 100).then((tail) => {
+                const truncated =
+                  tail.length > SESSION_ERROR_LOG_MAX_CHARS
+                    ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+                    : tail || (instFinal.lastError ?? "");
+                upsertSession({
+                  projectId,
+                  lastStoppedAt: instFinal.exitedAt,
+                  lastStatus: "error",
+                  lastError: truncated,
+                });
+              });
+              notifyRunningState();
+            }
+          } catch (e) {
+            logger.warn("Probe task failed", e);
           }
-        } catch (e) {
-          logger.warn("Probe task failed", e);
-        }
-      })();
+        })();
+      } else {
+        const readyDelayMs = launchRuntimeMode === "task" ? 1200 : 3000;
+        setTimeout(() => {
+          const inst = RUNNING.get(id);
+          if (!inst || inst.status !== "starting") return;
+          inst.status = "running";
+          inst.lastError = null;
+          notifyRunningState();
+        }, readyDelayMs);
+      }
 
       child.on("error", (err: NodeJS.ErrnoException) => {
         const friendly = enrichSpawnLaunchFailureMessage(
@@ -1080,7 +1102,12 @@ export const processService = {
         }
 
         // If app failed because port was not available (e.g. Remotion with --port 3000 in script), retry once with next port.
-        if (code !== 0 && code != null && !wasRetryAfterPortFailure) {
+        if (
+          launchRuntimeMode === "http" &&
+          code !== 0 &&
+          code != null &&
+          !wasRetryAfterPortFailure
+        ) {
           logService.getTail(id, 80).then((tail) => {
             if (tail && isPortUnavailableError(tail)) {
               logger.info(
@@ -1090,7 +1117,7 @@ export const processService = {
               setTimeout(() => {
                 processService.start(projectId, launchProfileId, {
                   retriedAfterPortFailure: true,
-                  portsToAvoid: [port],
+                  portsToAvoid: port != null ? [port] : [],
                   alreadyTriedProfileFallback:
                     options.alreadyTriedProfileFallback === true,
                 });

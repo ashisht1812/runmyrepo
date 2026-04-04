@@ -1,5 +1,12 @@
 import { useEffect, useState, useCallback, useMemo, memo } from 'react';
-import type { Project, RunningInstance, ProjectHealth } from '@devlauncher/shared';
+import {
+  type Project,
+  type RunningInstance,
+  type ProjectHealth,
+  type RunningInstanceRuntimeMode,
+  profileHintFromDetectedProject,
+  resolveRunningInstanceRuntimeMode,
+} from '@devlauncher/shared';
 import type { ListProjectsOptions } from '../../lib/api';
 import { relativeTime, getProjectDisplayName } from '../../lib/utils';
 
@@ -27,6 +34,12 @@ const TYPE_LABELS: Record<string, string> = {
   generic_desktop_app: 'Desktop',
   docs_playbook: 'Docs',
   unknown: 'Unknown',
+};
+
+const RUNTIME_LABELS: Record<RunningInstanceRuntimeMode, string> = {
+  http: 'Web',
+  process: 'Process',
+  task: 'Task',
 };
 
 /** Sort: 1) Running, 2) Recently opened, 3) Others. */
@@ -76,6 +89,12 @@ export const ProjectListItem = memo(function ProjectListItem({
   const isError = running?.status === 'failed' || health?.issues?.includes('failed_run');
   const port = running?.detectedPorts?.[0] ?? null;
   const stackLabel = TYPE_LABELS[project.type] ?? project.type;
+  const runtimeMode = resolveRunningInstanceRuntimeMode(
+    project.type,
+    profileHintFromDetectedProject(project),
+    running,
+  );
+  const runtimeLabel = RUNTIME_LABELS[runtimeMode];
   const displayName = getProjectDisplayName(project);
 
   // Stack color mapping for the accent bar
@@ -146,6 +165,9 @@ export const ProjectListItem = memo(function ProjectListItem({
           </div>
           <div className="mt-0.5 flex items-center gap-1 text-[11px] text-white/50">
             <span className="font-medium" style={{ color: `${accentColor}99` }}>{stackLabel}</span>
+            <span className="rounded bg-white/5 px-1 py-px text-[9px] font-semibold uppercase tracking-[0.08em] text-white/60">
+              {runtimeLabel}
+            </span>
             {isRunning && port != null && (
               <>
                 <span className="text-white/25">·</span>

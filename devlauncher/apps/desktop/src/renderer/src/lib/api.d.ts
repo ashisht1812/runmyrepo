@@ -82,7 +82,7 @@ export interface DevLauncherApi {
     ) => Promise<LaunchProfile | null>;
     updateUserFields: (
       id: string,
-      updates: Partial<Pick<Project, 'favorite' | 'hidden' | 'archived' | 'notes' | 'tags'>>
+      updates: Partial<Pick<Project, 'favorite' | 'hidden' | 'archived' | 'notes' | 'tags'> & { name: string }>
     ) => Promise<Project | null>;
     recordOpened: (id: string) => Promise<void>;
     getProjectSummary: (projectId: string) => Promise<{ title: string | null; description: string | null }>;
@@ -167,6 +167,7 @@ export interface DevLauncherApi {
     getState: (projectId: string) => Promise<ProjectSetupState | null>;
     runAutomatedStep: (projectId: string, stepId: string) => Promise<{ success: boolean; errorMessage?: string; stderr?: string }>;
     cancelStep: (projectId: string, stepId: string) => Promise<void>;
+    runPrerequisiteInstall: (projectId: string, stepId: string) => Promise<{ success: boolean; errorMessage?: string }>;
     recheckPrerequisites: (projectId: string) => Promise<SetupPlan | null>;
     updateEnvVar: (projectId: string, key: string, value: string) => Promise<boolean>;
     generateSecret: () => Promise<string>;
@@ -192,6 +193,7 @@ export interface DevLauncherApi {
     pullLatest: (projectId: string) => Promise<{ success: boolean; output: string; error?: string }>;
     resolveDestination: (repoName: string, basePath?: string) => Promise<string>;
     destinationExists: (destinationPath: string) => Promise<{ exists: boolean }>;
+    getFreeDiskSpace: (dirPath: string) => Promise<{ freeBytes: number }>;
     onProgress: (callback: (data: { sessionId: string; progress: CloneProgress }) => void) => void;
     offProgress: () => void;
     onOpenFromProtocol: (callback: (data: { url: string }) => void) => () => void;
