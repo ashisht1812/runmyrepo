@@ -10,6 +10,7 @@ describe('parseGitHubUrl', () => {
     expect(r!.branch).toBeNull();
     expect(r!.subdirectory).toBeNull();
     expect(r!.cloneUrl).toBe('https://github.com/open-webui/open-webui.git');
+    expect(r!.cloneTransport).toBe('https');
   });
 
   it('parses tree with branch and subdirectory', () => {
@@ -22,6 +23,7 @@ describe('parseGitHubUrl', () => {
     expect(r!.branch).toBe('canary');
     expect(r!.subdirectory).toBe('examples/with-tailwindcss');
     expect(r!.cloneUrl).toBe('https://github.com/vercel/next.js.git');
+    expect(r!.cloneTransport).toBe('https');
   });
 
   it('parses https://github.com/user/repo.git', () => {
@@ -32,6 +34,7 @@ describe('parseGitHubUrl', () => {
     expect(r!.branch).toBeNull();
     expect(r!.subdirectory).toBeNull();
     expect(r!.cloneUrl).toBe('https://github.com/user/repo.git');
+    expect(r!.cloneTransport).toBe('https');
   });
 
   it('parses git@github.com:user/repo.git', () => {
@@ -41,7 +44,8 @@ describe('parseGitHubUrl', () => {
     expect(r!.repo).toBe('repo');
     expect(r!.branch).toBeNull();
     expect(r!.subdirectory).toBeNull();
-    expect(r!.cloneUrl).toBe('https://github.com/user/repo.git');
+    expect(r!.cloneUrl).toBe('git@github.com:user/repo.git');
+    expect(r!.cloneTransport).toBe('ssh');
   });
 
   it('parses https://github.com/user/repo/ (trailing slash)', () => {
@@ -50,6 +54,7 @@ describe('parseGitHubUrl', () => {
     expect(r!.owner).toBe('user');
     expect(r!.repo).toBe('repo');
     expect(r!.cloneUrl).toBe('https://github.com/user/repo.git');
+    expect(r!.cloneTransport).toBe('https');
   });
 
   it('parses repo URL with query string (GitHub tab links)', () => {
@@ -58,6 +63,7 @@ describe('parseGitHubUrl', () => {
     expect(r!.owner).toBe('Super-Maker-AI');
     expect(r!.repo).toBe('awesome-nano-banana');
     expect(r!.cloneUrl).toBe('https://github.com/Super-Maker-AI/awesome-nano-banana.git');
+    expect(r!.cloneTransport).toBe('https');
   });
 
   it('parses repo URL with hash fragment', () => {
@@ -66,6 +72,7 @@ describe('parseGitHubUrl', () => {
     expect(r!.owner).toBe('user');
     expect(r!.repo).toBe('repo');
     expect(r!.cloneUrl).toBe('https://github.com/user/repo.git');
+    expect(r!.cloneTransport).toBe('https');
   });
 
   it('returns null for non-URL', () => {

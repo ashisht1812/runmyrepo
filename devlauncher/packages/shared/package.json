@@ -12,6 +12,8 @@
     "./detectors": "./src/detectors/types.ts",
     "./utils": "./src/utils/index.ts",
     "./utils/github-url": "./src/utils/github-url.ts",
+    "./utils/paths": "./src/utils/paths.ts",
+    "./node-modules-presence": "./src/node-modules-presence.ts",
     "./data/prerequisite-instructions": "./src/data/prerequisite-instructions.ts"
   },
   "scripts": {

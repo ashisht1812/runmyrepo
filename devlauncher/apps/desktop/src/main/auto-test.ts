@@ -2,11 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import { performance } from "node:perf_hooks";
-import {
-  nameFromPath,
-  parseGitHubUrl,
-  getLaunchBlockedReason,
-} from "@devlauncher/shared";
+import { getLaunchBlockedReason } from "@devlauncher/shared";
+import { nameFromPath } from "@devlauncher/shared/utils/paths";
+import { parseGitHubUrl } from "@devlauncher/shared/utils/github-url";
 import type { FailureTaxonomyCode, RunDiagnostics } from "@devlauncher/shared";
 import type {
   DependencyStep,

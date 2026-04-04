@@ -1,41 +1,14 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
-/* Dashboard hero heading (Run myrepo) */
+/* Dashboard hero heading ({ run: "myrepo" }) */
 .hero-heading {
   text-align: center;
   line-height: 1.15;
   margin-bottom: 24px;
-}
-
-.hero-heading .run-text {
-  font-weight: 600;
-  font-size: 56px;
-  color: #ffffff;
-  letter-spacing: -1px;
-}
-
-.hero-heading .myrepo-text {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-weight: 700;
-  font-size: 82px;
-  color: #4ade80;
-  display: inline-block;
-  position: relative;
-  top: -8px;
-  filter: drop-shadow(0 0 20px rgba(74, 222, 128, 0.15));
-}
-
-@media (max-width: 640px) {
-  .hero-heading .run-text {
-    font-size: 40px;
-  }
-  .hero-heading .myrepo-text {
-    font-size: 60px;
-  }
 }
 
 /* — Design system: near-black premium dark theme — */

@@ -186,6 +186,25 @@ Requires:
 * Node.js 18+
 * pnpm 9
 
+Run these from **`devlauncher/`** (not only `apps/desktop/`) so the workspace and `@devlauncher/desktop` **postinstall** (Electron rebuild for `better-sqlite3`) run correctly.
+
+### Releases & website
+
+| What | URL |
+|------|-----|
+| Desktop app (this repo) | [github.com/ashisht1812/runmyrepo](https://github.com/ashisht1812/runmyrepo) |
+| Marketing / landing site source | [github.com/ashisht1812/run-it-now](https://github.com/ashisht1812/run-it-now) |
+
+**Publish a Windows build:** after `pnpm package`, the NSIS installer is under `devlauncher/apps/desktop/release/`. The artifact name is `runmyrepo-Setup-<version>.exe` (version comes from `devlauncher/apps/desktop/package.json`).
+
+**Create the GitHub release** on [ashisht1812/runmyrepo → Releases](https://github.com/ashisht1812/runmyrepo/releases), attach that `.exe`, then tag (e.g. `v0.1.0`).
+
+**Website download button** (e.g. on the Lovable site whose source is `run-it-now`): point to the latest-release asset by exact filename — for example, when the latest release ships `runmyrepo-Setup-0.1.0.exe`:
+
+`https://github.com/ashisht1812/runmyrepo/releases/latest/download/runmyrepo-Setup-0.1.0.exe`
+
+Update the version segment in that URL whenever you bump `apps/desktop/package.json` and upload a new installer. (Older instructions sometimes used the wrong org, e.g. `AshishT1122` — the correct owner is **`ashisht1812`**.)
+
 ### Optional: GitHub Token
 
 To avoid GitHub API rate limits (60 requests/hour without a token):

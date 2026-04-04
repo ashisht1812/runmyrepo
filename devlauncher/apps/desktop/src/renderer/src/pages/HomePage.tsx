@@ -30,12 +30,13 @@ export function HomePage({
   cloneFlowSession,
   onCloseCloneFlow,
   onOpenCloneFlowFromUrl,
-  onOpenCommandPalette,
+  onOpenCommandPalette: _onOpenCommandPalette,
 }: HomePageProps) {
   const [sessions, setSessions] = useState<Record<string, ProjectSession | null>>({});
   const [errorSessionIds, setErrorSessionIds] = useState<Set<string>>(new Set());
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [healthAttentionItems, setHealthAttentionItems] = useState<Array<{ projectId: string; issues: HealthCheckIssue[] }>>([]);
+  const [gitStatus, setGitStatus] = useState<{ available: boolean; version: string | null } | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setDashboardLoading(true);
@@ -79,6 +80,16 @@ export function HomePage({
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener('health-updated', onHealthUpdated);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    window.devlauncher.app.checkGit().then((result) => {
+      if (!cancelled) setGitStatus(result);
+    });
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -150,22 +161,31 @@ export function HomePage({
           onClose={() => onSelect(null)}
         />
       ) : (
-        <Dashboard
-          resumeProjects={resumeProjects}
-          recentProjects={recentProjects}
-          attentionProjects={attentionProjects}
-          healthAttentionItems={healthAttentionItems}
-          changedProjects={changedProjects}
-          activeProjects={activeProjects}
-          projects={projects}
-          sessions={sessions}
-          errorSessionIds={errorSessionIds}
-          needsSetupIds={needsSetupIds}
-          onSelect={onSelect}
-          onResume={handleResume}
-          onOpenCloneFlow={onOpenCloneFlowFromUrl}
-          loading={dashboardLoading}
-        />
+        <>
+          {gitStatus?.available === false && (
+            <div className="mx-auto mt-4 w-full max-w-5xl px-4 sm:px-6">
+              <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-4 py-3 text-[13px] text-[rgb(var(--color-text))]">
+                Git is not installed on this machine. Install Git before cloning repositories into runmyrepo.
+              </div>
+            </div>
+          )}
+          <Dashboard
+            resumeProjects={resumeProjects}
+            recentProjects={recentProjects}
+            attentionProjects={attentionProjects}
+            healthAttentionItems={healthAttentionItems}
+            changedProjects={changedProjects}
+            activeProjects={activeProjects}
+            projects={projects}
+            sessions={sessions}
+            errorSessionIds={errorSessionIds}
+            needsSetupIds={needsSetupIds}
+            onSelect={onSelect}
+            onResume={handleResume}
+            onOpenCloneFlow={onOpenCloneFlowFromUrl}
+            loading={dashboardLoading}
+          />
+        </>
       )}
     </div>
   );

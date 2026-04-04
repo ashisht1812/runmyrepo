@@ -309,8 +309,13 @@ export function upsertProject(
 
 /** Normalize GitHub URL for case-insensitive duplicate check (https://GitHub.com/User/Repo -> https://github.com/user/repo). */
 export function normalizeGitHubUrl(url: string): string {
+  const raw = url.trim();
+  const ssh = raw.match(/^git@github\.com:([^/]+)\/([^/]+?)(?:\.git)?\/?$/i);
+  if (ssh) {
+    return `https://github.com/${ssh[1].toLowerCase()}/${ssh[2].toLowerCase()}`;
+  }
   try {
-    const u = new URL(url.trim());
+    const u = new URL(raw);
     if (u.hostname.toLowerCase() !== 'github.com') return url;
     const pathname = u.pathname.replace(/\.git$/i, '').replace(/\/+$/, '').trim();
     const parts = pathname.split('/').filter(Boolean);

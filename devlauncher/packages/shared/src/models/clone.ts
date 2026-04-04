@@ -10,6 +10,7 @@ export interface GitHubRepoRef {
   subdirectory: string | null;
   url: string;
   cloneUrl: string;
+  cloneTransport: 'https' | 'ssh';
 }
 
 /** Metadata fetched from GitHub API */
@@ -81,4 +82,15 @@ export interface ClonePreview {
   costTier: 'free' | 'free_tier' | 'paid';
   paidServices: { name: string; freeTierDescription: string | null }[];
   blockers: string[];
+}
+
+export interface ClonePreflight {
+  gitInstalled: boolean;
+  gitVersion: string | null;
+  githubReachable: boolean;
+  repoAccess: 'public' | 'private' | 'unknown';
+  authLikelyRequired: boolean;
+  authMode: 'none' | 'token' | 'ssh' | 'https';
+  canProceed: boolean;
+  error: string | null;
 }

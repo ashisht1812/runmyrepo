@@ -41,7 +41,9 @@ ${RUNMYREPO_NOT_AT_FAULT}`;
 export function enrichInvalidGitHubUrl(): string {
   return `Not a valid GitHub URL.
 
-Use a link like \`https://github.com/owner/repo\` or a path in the form \`github.com/owner/repo\`.
+Only GitHub repository URLs are supported right now.
+
+Use a link like \`https://github.com/owner/repo\`.
 
 ${RUNMYREPO_NOT_AT_FAULT}`;
 }
@@ -84,6 +86,7 @@ export function enrichCloneFailureMessage(friendlyPrimary: string): string {
   return `${friendlyPrimary}
 
 What you can do:
+• Confirm **Git** is installed locally by running \`git --version\`.
 • Confirm the GitHub URL is correct and the repo is **public** (or use a token for private repos).
 • Check your internet connection and VPN / proxy if GitHub is unreachable.
 • If the folder already exists on disk, open the existing project from the sidebar instead of cloning again.

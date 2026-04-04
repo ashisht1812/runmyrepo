@@ -16,6 +16,7 @@ import type {
   GitHubRepoMeta,
   ClonePreview,
   CloneProgress,
+  ClonePreflight,
 } from '@devlauncher/shared';
 import type { AppSettings } from '@devlauncher/shared';
 
@@ -127,6 +128,7 @@ export interface DevLauncherApi {
   };
   app: {
     getInfo: () => Promise<AppInfo>;
+    checkGit: () => Promise<{ available: boolean; version: string | null }>;
     setWindowTitle: (title: string) => Promise<void>;
     openDataFolder: () => Promise<void>;
     clearProjectCatalog: () => Promise<{ ok: boolean }>;
@@ -174,6 +176,7 @@ export interface DevLauncherApi {
   };
   clone: {
     validateUrl: (url: string) => Promise<{ valid: boolean; repoRef?: GitHubRepoRef; error?: string }>;
+    preflight: (url: string) => Promise<ClonePreflight>;
     fetchMeta: (owner: string, repo: string) => Promise<GitHubRepoMeta | { error: string; message: string; retryAfter?: number }>;
     preview: (owner: string, repo: string, branch?: string, subdirectory?: string | null) => Promise<ClonePreview>;
     start: (options: {

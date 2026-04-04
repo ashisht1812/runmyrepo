@@ -79,6 +79,7 @@ const api = {
   },
   app: {
     getInfo: () => ipcRenderer.invoke('app:getInfo'),
+    checkGit: () => ipcRenderer.invoke('app:checkGit') as Promise<{ available: boolean; version: string | null }>,
     setWindowTitle: (title: string) => ipcRenderer.invoke('app:setWindowTitle', title),
     openDataFolder: () => ipcRenderer.invoke('app:openDataFolder'),
     clearProjectCatalog: () => ipcRenderer.invoke('app:clearProjectCatalog'),
@@ -153,6 +154,8 @@ const api = {
   clone: {
     validateUrl: (url: string) =>
       ipcRenderer.invoke('clone:validate-url', { url }) as Promise<{ valid: boolean; repoRef?: import('@devlauncher/shared').GitHubRepoRef; error?: string }>,
+    preflight: (url: string) =>
+      ipcRenderer.invoke('clone:preflight', { url }) as Promise<import('@devlauncher/shared').ClonePreflight>,
     fetchMeta: (owner: string, repo: string) =>
       ipcRenderer.invoke('clone:fetch-meta', { owner, repo }) as Promise<import('@devlauncher/shared').GitHubRepoMeta | { error: string; message: string; retryAfter?: number }>,
     preview: (owner: string, repo: string, branch?: string, subdirectory?: string | null) =>

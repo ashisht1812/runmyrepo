@@ -27,62 +27,102 @@ export function parseGitHubUrl(input: string): GitHubRepoRef | null {
   let repo = '';
   let branch: string | null = null;
   let subdirectory: string | null = null;
-  let url = raw;
+  const url = raw;
 
   // https://github.com/{owner}/{repo}/tree/{branch}/{path...}
   const treeWithPath = rawNoSuffix.match(
     /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/tree\/([^/]+)\/(.+)$/i
   );
   if (treeWithPath) {
-    owner = treeWithPath[1];
-    repo = treeWithPath[2];
-    branch = treeWithPath[3];
-    subdirectory = treeWithPath[4];
+    owner = treeWithPath[1]!;
+    repo = treeWithPath[2]!;
+    branch = treeWithPath[3]!;
+    subdirectory = treeWithPath[4]!;
     if (!validateOwnerRepo(owner, repo)) return null;
     const cloneUrl = `https://github.com/${owner}/${repo}.git`;
-    return { owner, repo, branch, subdirectory, url, cloneUrl };
+    return {
+      owner,
+      repo,
+      branch,
+      subdirectory,
+      url,
+      cloneUrl,
+      cloneTransport: 'https',
+    };
   }
 
   // https://github.com/{owner}/{repo}/tree/{branch}
   const treeOnly = rawNoSuffix.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/tree\/([^/]+)\/?$/i);
   if (treeOnly) {
-    owner = treeOnly[1];
-    repo = treeOnly[2];
-    branch = treeOnly[3];
+    owner = treeOnly[1]!;
+    repo = treeOnly[2]!;
+    branch = treeOnly[3]!;
     subdirectory = null;
     if (!validateOwnerRepo(owner, repo)) return null;
     const cloneUrl = `https://github.com/${owner}/${repo}.git`;
-    return { owner, repo, branch, subdirectory, url, cloneUrl };
+    return {
+      owner,
+      repo,
+      branch,
+      subdirectory,
+      url,
+      cloneUrl,
+      cloneTransport: 'https',
+    };
   }
 
   // https://github.com/{owner}/{repo}.git
   const withDotGit = rawNoSuffix.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+?)\.git\/?$/i);
   if (withDotGit) {
-    owner = withDotGit[1];
-    repo = withDotGit[2];
+    owner = withDotGit[1]!;
+    repo = withDotGit[2]!;
     if (!validateOwnerRepo(owner, repo)) return null;
     const cloneUrl = `https://github.com/${owner}/${repo}.git`;
-    return { owner, repo, branch: null, subdirectory: null, url, cloneUrl };
+    return {
+      owner,
+      repo,
+      branch: null,
+      subdirectory: null,
+      url,
+      cloneUrl,
+      cloneTransport: 'https',
+    };
   }
 
   // https://github.com/{owner}/{repo} or https://github.com/{owner}/{repo}/
   const standard = rawNoSuffix.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/?$/i);
   if (standard) {
-    owner = standard[1];
-    repo = standard[2];
+    owner = standard[1]!;
+    repo = standard[2]!;
     if (!validateOwnerRepo(owner, repo)) return null;
     const cloneUrl = `https://github.com/${owner}/${repo}.git`;
-    return { owner, repo, branch: null, subdirectory: null, url, cloneUrl };
+    return {
+      owner,
+      repo,
+      branch: null,
+      subdirectory: null,
+      url,
+      cloneUrl,
+      cloneTransport: 'https',
+    };
   }
 
   // git@github.com:{owner}/{repo}.git
   const ssh = raw.match(/^git@github\.com:([^/]+)\/([^/]+?)\.git\/?$/i);
   if (ssh) {
-    owner = ssh[1];
-    repo = ssh[2];
+    owner = ssh[1]!;
+    repo = ssh[2]!;
     if (!validateOwnerRepo(owner, repo)) return null;
-    const cloneUrl = `https://github.com/${owner}/${repo}.git`;
-    return { owner, repo, branch: null, subdirectory: null, url, cloneUrl };
+    const cloneUrl = `git@github.com:${owner}/${repo}.git`;
+    return {
+      owner,
+      repo,
+      branch: null,
+      subdirectory: null,
+      url,
+      cloneUrl,
+      cloneTransport: 'ssh',
+    };
   }
 
   return null;

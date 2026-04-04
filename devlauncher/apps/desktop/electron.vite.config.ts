@@ -13,7 +13,6 @@ export default defineConfig({
       rollupOptions: {
         input: {
           main: resolve(__dirname, "src/main/index.ts"),
-          autoTest: resolve(__dirname, "src/main/auto-test-launcher.ts"),
         },
         output: {
           entryFileNames: "[name]/index.js",

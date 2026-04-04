@@ -1,4 +1,5 @@
 import { ipcMain, shell, app } from 'electron';
+import { execSync } from 'node:child_process';
 import { getDbPath, getSettingsPath } from '../infra/paths.js';
 import { getDb } from '../infra/db.js';
 import { saveSettings } from '../services/config-service.js';
@@ -58,6 +59,19 @@ export function registerAppIpc(): void {
     };
   });
 
+  ipcMain.handle('app:checkGit', async () => {
+    try {
+      const version = execSync('git --version', {
+        encoding: 'utf-8',
+        timeout: 5000,
+        windowsHide: true,
+      }).trim();
+      return { available: true, version: version || null };
+    } catch {
+      return { available: false, version: null };
+    }
+  });
+
   ipcMain.handle('app:openDataFolder', async () => {
     const dir = app.getPath('userData');
     await shell.openPath(dir);
@@ -95,7 +109,7 @@ export function registerAppIpc(): void {
   ipcMain.handle('app:checkUpdates', async () => {
     try {
       const res = await fetch(
-        'https://api.github.com/repos/your-org/runmyrepo/releases/latest',
+        'https://api.github.com/repos/ashisht1812/runmyrepo/releases/latest',
         { headers: { Accept: 'application/vnd.github.v3+json' } }
       );
       if (!res.ok) return { current: APP_VERSION, latest: APP_VERSION, downloadUrl: null };

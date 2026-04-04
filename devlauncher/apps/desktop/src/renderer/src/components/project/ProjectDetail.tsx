@@ -1385,7 +1385,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                   )}
                   {detailTab === "config" && (
                     <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
-                      No .devlauncher.json configuration file found.
+                      No .runmyrepo.json configuration file found.
                     </p>
                   )}
                 </div>

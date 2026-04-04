@@ -64,9 +64,12 @@ function CloneHeroCard({
           style={{ border: '0.5px solid rgba(255,255,255,0.07)', boxShadow: '0 0 0 1px rgba(255,255,255,0.05)' }}
         >
 
-          <h1 className="hero-heading">
-            <span className="run-text">Run </span>
-            <span className="myrepo-text">myrepo</span>
+          <h1 className="hero-heading text-center font-mono text-[48px] sm:text-[52px] leading-tight tracking-tight">
+            <span className="text-[#64748B]">{'{ '}</span>
+            <span className="text-[#F1F5F9] font-semibold">run</span>
+            <span className="text-[#64748B]">:</span>
+            <span className="text-[#22C55E]">{'"myrepo"'}</span>
+            <span className="text-[#64748B]">{' }'}</span>
           </h1>
           <p className="mt-2 text-[14px] text-[rgb(var(--color-text-secondary))]">
             We will: clone the repo · install dependencies · configure environment · start the app
@@ -548,19 +551,15 @@ export function Dashboard({
     );
   }
 
-  const hasAny =
-    resumeProjects.length > 0 ||
-    recentProjects.length > 0 ||
-    attentionProjects.length > 0 ||
-    healthAttentionItems.length > 0 ||
-    changedProjects.length > 0 ||
-    activeProjects.length > 0;
+  const catalogHasUserProjects = projects.some((p) => !isBareDriveOrGhostProject(p));
+  const hasRunningInstances = activeProjects.length > 0;
+  const showAcquisitionOnly = !catalogHasUserProjects && !hasRunningInstances;
 
   const handleCloneUrlKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') handleCloneSubmit('full_setup');
   };
 
-  if (!hasAny && onOpenCloneFlow) {
+  if (showAcquisitionOnly && onOpenCloneFlow) {
     return (
       <div className="flex flex-1 flex-col overflow-auto">
         <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 xl:max-w-5xl">
@@ -585,7 +584,7 @@ export function Dashboard({
     );
   }
 
-  if (!hasAny) {
+  if (showAcquisitionOnly) {
     return (
       <div className="flex flex-1 flex-col overflow-auto">
         <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 xl:max-w-5xl">

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   CloneProgress,
   ClonePreview,
+  ClonePreflight,
   GitHubRepoRef,
   GitHubRepoMeta,
   SetupPlan,
@@ -276,6 +277,21 @@ function getInstallErrorGuidance(
 
 function getCloneErrorSummary(raw: string | undefined): { summary: string } {
   const r = (raw ?? '').toLowerCase();
+  if (r.includes('git is required to download repositories') || r.includes('git is not installed')) {
+    return {
+      summary: 'Git is not installed locally. Install Git for Windows, restart runmyrepo, then retry.',
+    };
+  }
+  if (r.includes('only github repository urls are supported right now')) {
+    return {
+      summary: 'This flow only supports GitHub repository URLs right now.',
+    };
+  }
+  if (r.includes('private, missing, or inaccessible') || r.includes('github preview could not verify this repository')) {
+    return {
+      summary: 'This repository may be private or inaccessible. Public repos need no GitHub account; private repos require GitHub access plus local Git credentials.',
+    };
+  }
   if (r.includes('project could not be detected after clone')) {
     return {
       summary:
@@ -292,6 +308,9 @@ function getCloneErrorSummary(raw: string | undefined): { summary: string } {
 
 function getCloneErrorTitle(raw: string | undefined): string {
   const r = (raw ?? '').toLowerCase();
+  if (r.includes('git is required to download repositories') || r.includes('git is not installed')) return 'Git required';
+  if (r.includes('only github repository urls are supported right now')) return 'Unsupported URL';
+  if (r.includes('private, missing, or inaccessible') || r.includes('github preview could not verify this repository')) return 'Repository access required';
   if (r.includes('project could not be detected after clone')) return 'Project not detected';
   return 'Clone failed';
 }
@@ -375,6 +394,8 @@ export function CloneFlowView({
   } | null>(null);
   const [destinationExists, setDestinationExists] = useState<boolean>(false);
   const [lowDiskInline, setLowDiskInline] = useState<{ freeBytes: number; requiredBytes: number } | null>(null);
+  const [preflight, setPreflight] = useState<ClonePreflight | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(false);
   const startRequestedRef = useRef(false);
   const depsInstallInFlightRef = useRef(false);
   const installingStepIdRef = useRef<string | null>(null);
@@ -631,6 +652,18 @@ export function CloneFlowView({
     async (overrideOption?: 'full_setup' | 'clone_only') => {
       if (!destination || startRequestedRef.current || isCloudSyncedPath(destination)) return;
       const effectiveOption = overrideOption ?? (option === 'preview' ? 'full_setup' : option);
+      setPreflightLoading(true);
+      const preflightResult = await window.devlauncher.clone.preflight(repoRef.url);
+      setPreflight(preflightResult);
+      setPreflightLoading(false);
+      if (!preflightResult.canProceed) {
+        setCloneResult({
+          success: false,
+          error: preflightResult.error ?? 'Clone cannot start yet.',
+          setupTriggered: false,
+        });
+        return;
+      }
       const sizeKB = repoMeta?.sizeKB ?? 0;
       const requiredBytes = sizeKB * 1024 * 2;
       if (requiredBytes > 0) {
@@ -645,7 +678,7 @@ export function CloneFlowView({
       startRequestedRef.current = true;
       await doClone(effectiveOption);
     },
-    [destination, repoMeta?.sizeKB, option, doClone]
+    [destination, repoMeta?.sizeKB, option, doClone, repoRef.url]
   );
 
   // No auto-start: user must choose folder and then click Start clone / Run this project.
@@ -1153,18 +1186,28 @@ export function CloneFlowView({
                     Large repo — cloning may take several minutes or longer. Consider a local folder (e.g. E:\Projects) for best performance.
                   </p>
                 )}
+                {preflight?.error && preflight.canProceed && (
+                  <div className="mt-2 rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-3 py-2 text-[11px] text-[rgb(var(--color-text-secondary))] whitespace-pre-wrap">
+                    {preflight.error}
+                  </div>
+                )}
+                {preflight && (
+                  <div className="mt-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                    Git: {preflight.gitInstalled ? (preflight.gitVersion ?? 'installed') : 'not installed'}
+                  </div>
+                )}
                 {!meta?.sizeKB && <p className="mt-1 text-[11px] text-[rgb(var(--color-text-tertiary))]">Resolving…</p>}
                 <button
                   type="button"
                   onClick={() => startClone(isPreview ? 'full_setup' : undefined)}
-                  disabled={isCloudSyncedPath(destination)}
+                  disabled={isCloudSyncedPath(destination) || preflightLoading}
                   className={`mt-3 rounded-[var(--radius-md)] px-4 py-2 text-[12px] font-medium text-white ${
-                    isCloudSyncedPath(destination)
+                    isCloudSyncedPath(destination) || preflightLoading
                       ? 'opacity-50 cursor-not-allowed bg-[rgb(var(--color-border))]'
                       : 'bg-[rgb(var(--color-primary))] hover:opacity-90'
                   }`}
                 >
-                  {isPreview ? 'Clone and set up' : 'Start clone'}
+                  {preflightLoading ? 'Checking requirements…' : isPreview ? 'Clone and set up' : 'Start clone'}
                 </button>
               </div>
             )}

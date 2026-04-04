@@ -36,17 +36,25 @@ import { parseReadmeSetupSection } from "../services/setup-analysis-service.js";
 import { mergeReadmeLaunchProfileInserts } from "../services/readme-launch-merge.js";
 import {
   type FileSignature,
+  type ClonePreflight,
   enrichCloneFailureMessage,
   enrichGitPullFailure,
   enrichInvalidGitHubUrl,
-  nameFromPath,
   parseGitHubUrl,
 } from "@devlauncher/shared";
+import { nameFromPath } from "@devlauncher/shared/utils/paths";
 
 const activeClones = new Map<string, { cancel: () => void }>();
 
 function toFriendlyCloneError(err: Error): string {
   const msg = err.message ?? "";
+  if (
+    msg.includes("ENOENT") ||
+    msg.includes("spawn git") ||
+    msg.includes("'git' is not recognized")
+  ) {
+    return "Git is not installed on this machine. Install Git, then try again.";
+  }
   if (msg.includes("Repository not found"))
     return "This repository doesn't exist or is private. Check the URL.";
   if (msg.includes("Authentication failed"))
@@ -60,6 +68,117 @@ function toFriendlyCloneError(err: Error): string {
   return `Clone failed: ${msg.slice(0, 150)}`;
 }
 
+function getGitVersion(): string | null {
+  try {
+    const out = execSync("git --version", {
+      encoding: "utf-8",
+      timeout: 5000,
+      windowsHide: true,
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+async function buildClonePreflight(url: string): Promise<ClonePreflight> {
+  const ref = parseGitHubUrl(url);
+  const gitVersion = getGitVersion();
+  const gitInstalled = gitVersion != null;
+  const authMode: ClonePreflight["authMode"] =
+    ref?.cloneTransport === "ssh"
+      ? "ssh"
+      : process.env.GITHUB_TOKEN || process.env.GH_TOKEN
+        ? "token"
+        : "https";
+
+  if (!ref) {
+    return {
+      gitInstalled,
+      gitVersion,
+      githubReachable: false,
+      repoAccess: "unknown",
+      authLikelyRequired: false,
+      authMode,
+      canProceed: false,
+      error: enrichInvalidGitHubUrl(),
+    };
+  }
+
+  if (!gitInstalled) {
+    return {
+      gitInstalled,
+      gitVersion,
+      githubReachable: true,
+      repoAccess: "unknown",
+      authLikelyRequired: false,
+      authMode,
+      canProceed: false,
+      error:
+        "Git is required to download repositories. Install Git, then click Retry.\n\n" +
+        "What to do:\n" +
+        "• Install Git for Windows from https://git-scm.com/download/win\n" +
+        "• Restart RunMyRepo after installation so the updated PATH is available.\n\n" +
+        "This usually reflects the repository's requirements or your machine — not a defect in RunMyRepo itself.",
+    };
+  }
+
+  try {
+    const meta = await fetchRepoMeta(ref.owner, ref.repo);
+    return {
+      gitInstalled,
+      gitVersion,
+      githubReachable: true,
+      repoAccess: meta.isPrivate ? "private" : "public",
+      authLikelyRequired: meta.isPrivate || ref.cloneTransport === "ssh",
+      authMode: meta.isPrivate
+        ? authMode === "https"
+          ? "token"
+          : authMode
+        : authMode === "https"
+          ? "none"
+          : authMode,
+      canProceed: true,
+      error: null,
+    };
+  } catch (e) {
+    const err = e as GitHubApiError;
+    if (err.code === "REPO_NOT_FOUND" || err.code === "AUTH_REQUIRED") {
+      const sshMayStillWork = ref.cloneTransport === "ssh";
+      return {
+        gitInstalled,
+        gitVersion,
+        githubReachable: true,
+        repoAccess: "unknown",
+        authLikelyRequired: true,
+        authMode,
+        canProceed: sshMayStillWork,
+        error:
+          (sshMayStillWork
+            ? "GitHub preview could not verify this repository, but SSH clone may still work if your GitHub key is configured locally.\n\n"
+            : "This repository is private, missing, or inaccessible with your current GitHub credentials.\n\n") +
+          "What to do:\n" +
+          "• Public repos do not require a GitHub account.\n" +
+          "• Private repos require a GitHub account with access and Git credentials configured on this machine.\n" +
+          "• If you use HTTPS, configure a token or Git Credential Manager. If you use SSH, use an SSH GitHub URL and ensure your key is loaded.\n\n" +
+          "This usually reflects the repository's requirements or your machine — not a defect in RunMyRepo itself.",
+      };
+    }
+    return {
+      gitInstalled,
+      gitVersion,
+      githubReachable: false,
+      repoAccess: "unknown",
+      authLikelyRequired: false,
+      authMode,
+      canProceed: false,
+      error: enrichCloneFailureMessage(
+        "Can't reach GitHub right now. Check your internet connection and try again.",
+      ),
+    };
+  }
+}
+
 export function registerCloneIpc(): void {
   ipcMain.handle(
     "clone:validate-url",
@@ -70,6 +189,11 @@ export function registerCloneIpc(): void {
       }
       return { valid: true, repoRef: ref };
     },
+  );
+
+  ipcMain.handle(
+    "clone:preflight",
+    async (_event, payload: { url: string }) => buildClonePreflight(payload.url),
   );
 
   ipcMain.handle(

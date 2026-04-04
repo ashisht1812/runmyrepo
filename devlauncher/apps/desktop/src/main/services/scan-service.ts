@@ -31,7 +31,7 @@ import {
 } from "./setup-state-service.js";
 import type { Project } from "@devlauncher/shared";
 import { hashProject } from "../infra/hash-project.js";
-import { nameFromPath, ensureReadableProjectName } from "@devlauncher/shared";
+import { nameFromPath, ensureReadableProjectName } from "@devlauncher/shared/utils/paths";
 import { logger } from "../infra/logger.js";
 import { getMainWindow } from "../window.js";
 

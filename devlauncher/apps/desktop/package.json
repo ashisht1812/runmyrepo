@@ -44,6 +44,7 @@
   "build": {
     "appId": "com.runmyrepo.app",
     "productName": "runmyrepo",
+    "artifactName": "${productName}-Setup-${version}.${ext}",
     "directories": {
       "output": "release"
     },

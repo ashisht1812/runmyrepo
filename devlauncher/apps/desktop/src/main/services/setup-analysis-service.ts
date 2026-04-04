@@ -11,7 +11,7 @@ import { execSync } from "node:child_process";
 import { getProject, listLaunchProfiles } from "./inventory-service.js";
 import { parseReadmeShellCommand } from "./readme-launch-merge.js";
 import { getFileSignature } from "./detector-service.js";
-import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared";
+import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
 import { getCached, setCache, invalidateByType } from "./cache-service.js";
 import { contentHashProject } from "../infra/hash-project.js";
 import {
@@ -986,6 +986,7 @@ async function checkPrerequisites(
   packageManager: DetectedPackageManager | null,
 ): Promise<PrerequisiteStep[]> {
   const steps: PrerequisiteStep[] = [];
+  const needsGit = fs.existsSync(path.join(projectPath, ".git"));
   const needsNode = projectType.startsWith("node") || signature.hasPackageJson;
   const needsPython =
     projectType.startsWith("python") ||
@@ -998,6 +999,24 @@ async function checkPrerequisites(
     (await existsAsync(path.join(projectPath, "compose.yml")));
   const nodeReq = inferNodeRequirement(readme);
   const pythonReq = inferPythonRequirement(readme);
+
+  if (needsGit) {
+    const { stdout, success } = runVersionCheck("git --version", projectPath);
+    steps.push({
+      id: "prereq_git",
+      kind: "prerequisite",
+      title: "Git",
+      status: success ? "pass" : "fail",
+      actionType: "guide",
+      installedVersion: success ? stdout.trim() : undefined,
+      verifyCommand: "git --version",
+      downloadLink: "https://git-scm.com/download/win",
+      isRequired: true,
+      description: success
+        ? undefined
+        : "Git is required to clone and update repositories. Install Git, then re-check.",
+    });
+  }
 
   if (needsNode) {
     const { stdout, success } = runVersionCheck("node --version", projectPath);
