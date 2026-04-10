@@ -9,11 +9,13 @@ import fs from "node:fs";
 import { getProject } from "./inventory-service.js";
 import { getMainWindow } from "../window.js";
 import { logger } from "../infra/logger.js";
-import type {
-  DependencyStep,
-  PrerequisiteStep,
-  SetupPlan,
+import {
+  explainDotnetRestoreFailure,
+  type DependencyStep,
+  type PrerequisiteStep,
+  type SetupPlan,
 } from "@devlauncher/shared";
+import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
 import { analyzeSetup, buildPmToolPathEnv } from "./setup-analysis-service.js";
 import { invalidateByKey } from "./cache-service.js";
 import {
@@ -31,6 +33,9 @@ const activeStepProcesses = new Map<
 >();
 const INSTALL_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 const INSTALL_HARD_TIMEOUT_MS = 15 * 60 * 1000;
+/** Node monorepos: Yarn/pnpm "link" can emit nothing for many minutes while disk churns. */
+const INSTALL_IDLE_TIMEOUT_NODE_MS = 15 * 60 * 1000;
+const INSTALL_HARD_TIMEOUT_NODE_MS = 90 * 60 * 1000;
 
 interface PreLaunchStep {
   id: string;
@@ -72,7 +77,7 @@ function runPnpmCommand(
   cwd: string,
   env: NodeJS.ProcessEnv,
   logInstanceId: string,
-): Promise<{ code: number; stderr: string }> {
+): Promise<{ code: number; stderr: string; stdout: string }> {
   return new Promise((resolve) => {
     const spawnEnv = { ...env, CI: "1", PWD: cwd };
     const shell = process.platform === "win32";
@@ -93,12 +98,13 @@ function runPnpmCommand(
           stdio: ["ignore", "pipe", "pipe"],
         });
     let stderr = "";
+    let stdout = "";
     let done = false;
     const finish = (code: number, errMsg: string) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      resolve({ code, stderr: errMsg || stderr });
+      resolve({ code, stderr: errMsg || stderr, stdout });
     };
     const timer = setTimeout(() => {
       appendLog(
@@ -118,7 +124,9 @@ function runPnpmCommand(
       finish(1, `Timed out after ${SUB_COMMAND_TIMEOUT_MS / 1000}s`);
     }, SUB_COMMAND_TIMEOUT_MS);
     child.stdout?.on("data", (chunk) => {
-      appendLog(logInstanceId, "stdout", chunk.toString());
+      const text = chunk.toString();
+      stdout += text;
+      appendLog(logInstanceId, "stdout", text);
     });
     child.stderr?.on("data", (chunk) => {
       const text = chunk.toString();
@@ -133,6 +141,41 @@ function runPnpmCommand(
       finish(code ?? 1, stderr);
     });
   });
+}
+
+function firstMeaningfulLine(text: string): string | null {
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+function canWriteToDirectory(dir: string): boolean {
+  try {
+    fs.accessSync(dir, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ensurePnpmFlag(command: string, flag: string): string {
+  if (!/^pnpm(?:\.cmd)?\b/i.test(command)) return command;
+  const escapedFlag = flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`\\s${escapedFlag}(?:\\s|$)`, "i").test(command)) {
+    return command;
+  }
+  return command.replace(/^pnpm(?:\.cmd)?\b/i, `$& ${flag}`);
+}
+
+function isPnpmFrozenLockfileMismatch(output: string): boolean {
+  return (
+    /ERR_PNPM_FROZEN_LOCKFILE_WITH_OUTDATED_LOCKFILE/i.test(output) ||
+    /Cannot perform a frozen installation because the version of the lockfile is incompatible with this version of pnpm/i.test(
+      output,
+    )
+  );
 }
 
 function getPnpmVersionInfo(
@@ -208,12 +251,13 @@ function runCommandCheck(
   command: string,
   cwd: string,
   pmToolProjectRoot?: string,
+  timeoutMs?: number,
 ): boolean {
   try {
     execSync(command, {
       cwd,
       encoding: "utf8",
-      timeout: 15000,
+      timeout: timeoutMs ?? 15_000,
       shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "ignore"],
       env: buildShellEnv(
@@ -236,20 +280,22 @@ function ensurePackageManagerAvailable(
   message?: string;
 } {
   const checkCmd = `${pm} --version`;
-  if (runCommandCheck(checkCmd, cwd, pmToolProjectRoot)) {
+  const envRoot = pmToolProjectRoot;
+  if (runCommandCheck(checkCmd, cwd, envRoot)) {
     return { ok: true };
   }
-  if (runCommandCheck("corepack --version", cwd, pmToolProjectRoot)) {
-    const enabled = runCommandCheck("corepack enable", cwd, pmToolProjectRoot);
-    if (enabled && runCommandCheck(checkCmd, cwd, pmToolProjectRoot)) {
+  if (runCommandCheck("corepack --version", cwd, envRoot)) {
+    runCommandCheck("corepack enable", envRoot, envRoot, 60_000);
+    runCommandCheck("corepack install", envRoot, envRoot, 120_000);
+    if (runCommandCheck(checkCmd, cwd, envRoot)) {
       return { ok: true };
     }
     return {
       ok: false,
       message:
         pm === "pnpm"
-          ? "Please install pnpm manually: npm i -g pnpm"
-          : "Please install yarn manually: npm i -g yarn",
+          ? "Please install pnpm manually: corepack enable && corepack install, or npm i -g pnpm"
+          : "Please install yarn manually: corepack enable && corepack install, or npm i -g yarn",
     };
   }
   return {
@@ -413,6 +459,40 @@ function allRequiredPrerequisitesPass(plan: SetupPlan): boolean {
     .every((s) => s.isRequired === false || s.status === "pass");
 }
 
+async function verifyDependencyStepReady(
+  projectId: string,
+  projectPath: string,
+  stepId: string,
+  installOutput: string,
+): Promise<string | null> {
+  if (
+    stepId === "dep_node" &&
+    !rootOrWorkspaceNodeModulesPresent(projectPath)
+  ) {
+    invalidateByKey(`setup:${projectId}`);
+  }
+  const refreshedPlan = await analyzeSetup(projectId);
+  const refreshedStep = refreshedPlan
+    ? getDependencyStep(refreshedPlan, stepId)
+    : null;
+  if (refreshedStep?.status === "pass") {
+    return null;
+  }
+  if (
+    stepId === "dep_node" &&
+    !rootOrWorkspaceNodeModulesPresent(projectPath)
+  ) {
+    return "Install exited successfully, but node_modules was not detected afterwards.";
+  }
+  const detail = refreshedStep?.description?.trim();
+  if (detail) return detail;
+  const firstOutputLine = firstMeaningfulLine(installOutput);
+  if (firstOutputLine) {
+    return `Install finished, but the project is still not ready. ${firstOutputLine}`;
+  }
+  return "Install finished, but the project is still not ready.";
+}
+
 /** Run a prerequisite install (e.g. corepack enable for Yarn/pnpm). Falls back to npm install -g when needed. */
 export async function runPrerequisiteInstall(
   projectId: string,
@@ -502,8 +582,8 @@ export async function runPrerequisiteInstall(
 
   if (stepId === "prereq_pnpm") {
     sendProgress("Installing pnpm…");
-    let ok = runSync("corepack install").success;
-    if (!ok) ok = runSync("corepack enable").success;
+    let ok = runSync("corepack enable", undefined, 60_000).success;
+    if (ok) ok = runSync("corepack install", undefined, 120_000).success;
     if (!ok) {
       sendProgress("Trying npm install -g pnpm…");
       ok = runSync("npm install -g pnpm").success;
@@ -610,10 +690,13 @@ export async function runAutomatedStep(
           s.status !== "pass",
       ) as PrerequisiteStep | undefined;
       const name = waitingPrereq?.title ?? "prerequisites";
+      const detail = waitingPrereq?.description?.trim();
       logger.debug("[STEP] Step waiting on prerequisite:", name);
       return Promise.resolve({
         success: false,
-        errorMessage: `Waiting for ${name} to be installed`,
+        errorMessage: detail
+          ? `Waiting for ${name} to be installed. ${detail}`
+          : `Waiting for ${name} to be installed`,
       });
     }
   }
@@ -626,10 +709,13 @@ export async function runAutomatedStep(
         s.status !== "pass",
     ) as PrerequisiteStep | undefined;
     const name = firstFailing?.title ?? "prerequisites";
+    const detail = firstFailing?.description?.trim();
     logger.debug("[STEP] Prerequisites not met:", name);
     return Promise.resolve({
       success: false,
-      errorMessage: `Install ${name} to continue`,
+      errorMessage: detail
+        ? `Install ${name} to continue. ${detail}`
+        : `Install ${name} to continue`,
     });
   }
   logger.debug("[STEP] Prerequisites pass");
@@ -698,11 +784,14 @@ export async function runAutomatedStep(
     );
     if (!pmReady.ok) {
       setInstallInProgress(projectId, false);
-      progress(pmReady.message ?? "Package manager not available");
+      const msg =
+        pmReady.message ??
+        `${packageManager} is required but not available.`;
+      progress(msg);
+      appendLog(projectId, "stderr", `${msg}\n`);
       return Promise.resolve({
         success: false,
-        errorMessage:
-          pmReady.message ?? `${packageManager} is required but not available.`,
+        errorMessage: msg,
       });
     }
     progress(`${packageManager} ready`);
@@ -808,7 +897,8 @@ export async function runAutomatedStep(
         if (
           /resolving|resolved|download|added|packages?|progress|building|rebuilding|install/i.test(
             text,
-          )
+          ) ||
+          /\bYN\d{4}\b/.test(text)
         ) {
           sendProgress(text.length > 140 ? `${text.slice(0, 140)}…` : text);
         }
@@ -816,12 +906,26 @@ export async function runAutomatedStep(
       if (
         step.packageManager === "pnpm" &&
         stepId === "dep_node" &&
-        runCommandCheck("corepack --version", cwd)
+        runCommandCheck("corepack --version", cwd, project.path)
       ) {
-        sendProgress("Preparing pnpm via corepack install...");
+        sendProgress("Preparing pnpm via corepack (enable + install)…");
+        const corepackRoot = project.path;
+        const enablePrep = await runPnpmCommand(
+          "corepack enable",
+          corepackRoot,
+          env,
+          logInstanceId,
+        );
+        if (enablePrep.code !== 0) {
+          appendLog(
+            logInstanceId,
+            "stderr",
+            enablePrep.stderr || "corepack enable exited non-zero; continuing",
+          );
+        }
         const corepackPrep = await runPnpmCommand(
           "corepack install",
-          cwd,
+          corepackRoot,
           env,
           logInstanceId,
         );
@@ -860,6 +964,14 @@ export async function runAutomatedStep(
       const key = `${projectId}:${stepId}`;
       activeStepProcesses.set(key, { child });
 
+      const isNodeInstall = stepId === "dep_node";
+      const installIdleMs = isNodeInstall
+        ? INSTALL_IDLE_TIMEOUT_NODE_MS
+        : INSTALL_IDLE_TIMEOUT_MS;
+      const installHardMs = isNodeInstall
+        ? INSTALL_HARD_TIMEOUT_NODE_MS
+        : INSTALL_HARD_TIMEOUT_MS;
+
       let installedCount = 0;
       let lastOutputAt = Date.now();
       let timedOut = false;
@@ -879,16 +991,16 @@ export async function runAutomatedStep(
       };
       const hardTimeout = setTimeout(() => {
         timedOut = true;
-        const msg = `Install timed out after ${Math.round(INSTALL_HARD_TIMEOUT_MS / 60000)} minutes.`;
+        const msg = `Install timed out after ${Math.round(installHardMs / 60000)} minutes.`;
         appendLog(logInstanceId, "stderr", msg);
         sendProgress(msg);
         killInstallProcess();
-      }, INSTALL_HARD_TIMEOUT_MS);
+      }, installHardMs);
       const idleTimeout = setInterval(() => {
         const silenceMs = Date.now() - lastOutputAt;
-        if (silenceMs > INSTALL_IDLE_TIMEOUT_MS) {
+        if (silenceMs > installIdleMs) {
           timedOut = true;
-          const msg = `Install appears stuck (no output for ${Math.round(INSTALL_IDLE_TIMEOUT_MS / 1000)}s).`;
+          const msg = `Install appears stuck (no output for ${Math.round(installIdleMs / 1000)}s).`;
           logger.debug("[INSTALL] IDLE TIMEOUT — killing pid", child.pid);
           appendLog(logInstanceId, "stderr", msg);
           sendProgress(msg);
@@ -998,6 +1110,11 @@ export async function runAutomatedStep(
         activeStepProcesses.delete(key);
         setInstallInProgress(projectId, false);
         if (timedOut) {
+          appendLog(
+            logInstanceId,
+            "stderr",
+            "Dependency install timed out. Check logs for prompts/errors and retry.\n",
+          );
           resolve({
             success: false,
             errorMessage:
@@ -1058,6 +1175,28 @@ export async function runAutomatedStep(
               sendProgress("Database setup failed (app may still work)");
             }
           }
+          const installOutput = [stderr, stdout].filter(Boolean).join("\n");
+          invalidateByKey(`setup:${projectId}`);
+          const readinessError = await verifyDependencyStepReady(
+            projectId,
+            project.path,
+            stepId,
+            installOutput,
+          );
+          if (readinessError) {
+            appendLog(
+              logInstanceId,
+              "stderr",
+              `Install verification failed: ${readinessError}\n`,
+            );
+            sendProgress(`Install failed: ${readinessError}`);
+            resolve({
+              success: false,
+              errorMessage: readinessError,
+              stderr: installOutput || stderr,
+            });
+            return;
+          }
           addCompletedStep(projectId, stepId);
           sendProgress("Install complete");
           resolve({ success: true });
@@ -1066,20 +1205,45 @@ export async function runAutomatedStep(
           void finalizeSuccess();
         } else {
           void (async () => {
+            const combinedFailureOutput = [stderr, stdout]
+              .filter(Boolean)
+              .join("\n")
+              .trim();
             const badPmVersion =
               /ERR_PNPM_BAD_PM_VERSION/i.test(stderr) ||
               /ERR_PNPM_BAD_PM_VERSION/i.test(stdout);
+            if (stepId === "dep_dotnet") {
+              const dotnetHelp = explainDotnetRestoreFailure(
+                combinedFailureOutput,
+              );
+              if (dotnetHelp) {
+                sendProgress(`Install failed: ${dotnetHelp.headline}`);
+                resolve({
+                  success: false,
+                  errorMessage: `${dotnetHelp.headline}\n\n${dotnetHelp.detail}`,
+                  stderr: combinedFailureOutput || stderr,
+                });
+                return;
+              }
+            }
             if (
               step.packageManager === "pnpm" &&
               stepId === "dep_node" &&
               badPmVersion
             ) {
               sendProgress(
-                "pnpm version mismatch detected. Running corepack install...",
+                "pnpm version mismatch detected. Running corepack enable + install...",
+              );
+              const corepackRoot = project.path;
+              await runPnpmCommand(
+                "corepack enable",
+                corepackRoot,
+                env,
+                logInstanceId,
               );
               const corepackResult = await runPnpmCommand(
                 "corepack install",
-                cwd,
+                corepackRoot,
                 env,
                 logInstanceId,
               );
@@ -1123,18 +1287,76 @@ export async function runAutomatedStep(
               });
               return;
             }
+            if (
+              step.packageManager === "pnpm" &&
+              stepId === "dep_node" &&
+              isPnpmFrozenLockfileMismatch(combinedFailureOutput)
+            ) {
+              sendProgress(
+                "pnpm lockfile format is older than this pnpm version. Retrying without frozen lockfile...",
+              );
+              const retryCommand = ensurePnpmFlag(
+                installCommand,
+                "--no-frozen-lockfile",
+              );
+              const retryInstall = await runPnpmCommand(
+                retryCommand,
+                cwd,
+                env,
+                logInstanceId,
+              );
+              if (retryInstall.code === 0) {
+                stdout = retryInstall.stdout;
+                stderr = retryInstall.stderr;
+                await finalizeSuccess();
+                return;
+              }
+              const retryFirstLine =
+                firstMeaningfulLine(retryInstall.stderr) ??
+                firstMeaningfulLine(retryInstall.stdout) ??
+                "pnpm install failed after retrying without frozen lockfile";
+              sendProgress(`Install failed: ${retryFirstLine}`);
+              resolve({
+                success: false,
+                errorMessage: retryFirstLine,
+                stderr:
+                  [retryInstall.stderr, retryInstall.stdout]
+                    .filter(Boolean)
+                    .join("\n") || combinedFailureOutput ||
+                  stderr,
+              });
+              return;
+            }
+            // Only show permission-specific failure when the project directory is not writable.
+            if (stepId === "dep_node" && !canWriteToDirectory(cwd)) {
+              const message = `No write permission for ${cwd}. Move this project to a writable folder or run install in an elevated terminal.`;
+              sendProgress(`Install failed: ${message}`);
+              resolve({
+                success: false,
+                errorMessage: message,
+                stderr: combinedFailureOutput || stderr,
+              });
+              return;
+            }
             const firstLine =
-              stderr
-                .split("\n")
-                .find((l) => l.trim())
-                ?.trim() ??
-              stdout
-                .split("\n")
-                .find((l) => l.trim())
-                ?.trim() ??
+              firstMeaningfulLine(stderr) ??
+              firstMeaningfulLine(stdout) ??
               `Exit code ${code}`;
+            if (!stderr.trim() && !stdout.trim()) {
+              appendLog(
+                logInstanceId,
+                "stderr",
+                `Install failed (exit ${code}): ${firstLine}\n`,
+              );
+            } else {
+              appendLog(
+                logInstanceId,
+                "stderr",
+                `--- Install exited with code ${code} (summary: ${firstLine}) ---\n`,
+              );
+            }
             sendProgress(`Install failed: ${firstLine}`);
-            const combined = [stderr, stdout].filter(Boolean).join("\n").trim();
+            const combined = combinedFailureOutput;
             resolve({
               success: false,
               errorMessage: firstLine,

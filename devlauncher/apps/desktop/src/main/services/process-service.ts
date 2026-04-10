@@ -25,6 +25,7 @@ import { appendLog, clearLog, logService } from "./log-service.js";
 import { upsertSession } from "./session-service.js";
 import { detectPortFromProcessOutput, DEFAULT_PORTS } from "./port-detector.js";
 import { getRealNodeBinDir } from "./node-bin.js";
+import { patchCalcomApiProxyListenIfNeeded } from "./calcom-api-proxy-shim.js";
 import {
   CRASH_PATTERNS,
   NOT_CRASH_PATTERNS,
@@ -35,6 +36,8 @@ import {
   type LaunchProbeConfig,
 } from "./launch-probe.js";
 import {
+  detectRootCause,
+  enrichCrashWithRootCause,
   enrichGenericUnknownError,
   enrichLaunchProbeTimeoutMessage,
   enrichProcessExitedMessage,
@@ -82,15 +85,29 @@ function instanceId(): string {
   return `inst_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+/**
+ * Probe whether TCP port is occupied on this host (IPv4/IPv6).
+ * We intentionally avoid host pinning ("127.0.0.1"), because many dev servers bind "::"
+ * and Windows can still reject a later listen with EADDRINUSE even when IPv4 probe looked free.
+ */
 function isPortInUse(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const s = net.createServer();
-    s.once("error", () => resolve(true));
-    s.once("listening", () => {
-      s.close();
-      resolve(false);
-    });
-    s.listen(port, "127.0.0.1", () => {});
+    let settled = false;
+    const finish = (inUse: boolean) => {
+      if (settled) return;
+      settled = true;
+      try {
+        s.close();
+      } catch {
+        // no-op
+      }
+      resolve(inUse);
+    };
+    s.once("error", () => finish(true));
+    s.once("listening", () => finish(false));
+    // No host => OS checks default stack (IPv6/dual-stack on Windows), reducing false-frees.
+    s.listen({ port, exclusive: true });
   });
 }
 
@@ -110,6 +127,8 @@ function getAssignedPorts(): Set<number> {
 
 const MIN_ASSIGNABLE_PORT = 3000;
 const MAX_ASSIGNABLE_PORT = 64999;
+/** After EADDRINUSE / port-unavailable logs, restart with a new assigned PORT (and expanded portsToAvoid). */
+const MAX_PORT_BIND_RETRIES = 10;
 
 /**
  * First free TCP port in [MIN_ASSIGNABLE_PORT, MAX_ASSIGNABLE_PORT].
@@ -175,6 +194,71 @@ function notifyRunningState(): void {
   if (win && !win.isDestroyed()) {
     win.webContents.send("launch:state", list);
   }
+}
+
+function sendLaunchProcessExited(payload: {
+  projectId: string;
+  projectName: string;
+  exitCode: number;
+  instanceId: string;
+  rootCause: ReturnType<typeof detectRootCause>;
+}): void {
+  const win = getMainWindow();
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send("launch:processExited", {
+    projectId: payload.projectId,
+    projectName: payload.projectName,
+    exitCode: payload.exitCode,
+    instanceId: payload.instanceId,
+    ...(payload.rootCause ? { rootCauseHint: payload.rootCause } : {}),
+  });
+  try {
+    if (Notification.isSupported()) {
+      const body = payload.rootCause
+        ? `${payload.projectName}: ${payload.rootCause.headline}`
+        : `${payload.projectName} stopped unexpectedly (exit code ${payload.exitCode})`;
+      new Notification({ title: "runmyrepo", body }).show();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function finalizeFailedExit(params: {
+  projectId: string;
+  instanceId: string;
+  exitedAt: string;
+  tail: string;
+  code: number;
+  lastErrorFallback: string;
+}): void {
+  const rootCause = detectRootCause(params.tail);
+  const truncated =
+    params.tail.length > SESSION_ERROR_LOG_MAX_CHARS
+      ? params.tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+      : params.tail || params.lastErrorFallback;
+  const lastErrorForSession = rootCause
+    ? enrichCrashWithRootCause(rootCause)
+    : truncated;
+  const inst = RUNNING.get(params.instanceId);
+  if (inst && rootCause) {
+    inst.lastError = lastErrorForSession;
+    notifyRunningState();
+  }
+  upsertSession({
+    projectId: params.projectId,
+    lastStoppedAt: params.exitedAt,
+    lastStatus: "error",
+    lastError: lastErrorForSession,
+  });
+  const proj = getProject(params.projectId);
+  sendLaunchProcessExited({
+    projectId: params.projectId,
+    projectName: proj?.name ?? params.projectId,
+    exitCode: params.code,
+    instanceId: params.instanceId,
+    rootCause,
+  });
 }
 
 /** All instances (including stopped) for UI to show log and status. */
@@ -440,8 +524,8 @@ function isYarnV1At(cwd: string): boolean {
 
 export interface StartOptions {
   portConflictResolution?: "kill_process" | "next_port";
-  /** Internal: true when this start is a retry after app-reported port conflict (avoid infinite retry). */
-  retriedAfterPortFailure?: boolean;
+  /** Internal: number of times we've restarted after bind / port-unavailable failures (capped). */
+  portBindRetryCount?: number;
   /** Internal: at most one alternate launch profile retry per user start. */
   alreadyTriedProfileFallback?: boolean;
   /** Internal: prior instance id — append a fallback note to its log before clearing the new attempt log. */
@@ -508,8 +592,31 @@ function isPortUnavailableError(logText: string): boolean {
     /port\s+\d+\s+(?:is\s+)?not\s+available/i.test(logText) ||
     /port\s+.*\s+not\s+available/i.test(logText) ||
     /eaddrinuse/i.test(t) ||
-    /address already in use/i.test(t)
+    /address already in use/i.test(t) ||
+    /listen\s+eaddrinuse/i.test(t)
   );
+}
+
+/** Extract the port the child tried to bind when Node reports EADDRINUSE (e.g. :::3002). */
+function parseInUsePortFromLog(logText: string): number | null {
+  const t = logText;
+  const nodeListen =
+    /eaddrinuse:?\s*address already in use\s+[0-9.:a-f]*:(\d{2,5})/i.exec(t);
+  if (nodeListen) {
+    const n = parseInt(nodeListen[1]!, 10);
+    if (n >= MIN_ASSIGNABLE_PORT && n <= MAX_ASSIGNABLE_PORT) return n;
+  }
+  const trail = /(?:^|[\s:])(?:::)?(\d{2,5})\s*$/m.exec(t);
+  if (trail && /eaddrinuse/i.test(t)) {
+    const n = parseInt(trail[1]!, 10);
+    if (n >= MIN_ASSIGNABLE_PORT && n <= MAX_ASSIGNABLE_PORT) return n;
+  }
+  const npmStyle = /port\s+(\d{2,5})\s+(?:is\s+)?not\s+available/i.exec(t);
+  if (npmStyle) {
+    const n = parseInt(npmStyle[1]!, 10);
+    if (n >= MIN_ASSIGNABLE_PORT && n <= MAX_ASSIGNABLE_PORT) return n;
+  }
+  return null;
 }
 
 export const processService = {
@@ -565,6 +672,21 @@ export const processService = {
     );
 
     try {
+      let calcomApiProxyPort: number | null = null;
+      const repoRoot = path.resolve(project.rootPath || project.path);
+      if (launchRuntimeMode === "http") {
+        const { usesEnvPort } = patchCalcomApiProxyListenIfNeeded(repoRoot);
+        if (usesEnvPort) {
+          // Cal.com api-proxy forwards to localhost:3003 and localhost:3004.
+          // Never bind the proxy listener to one of its own upstream targets; that causes proxy loops (ENOBUFS).
+          avoid.add(3003);
+          avoid.add(3004);
+          calcomApiProxyPort = await findAvailablePort(reservedPorts, avoid);
+          reservedPorts.add(calcomApiProxyPort);
+          avoid.add(calcomApiProxyPort);
+        }
+      }
+
       const setupPlan = await analyzeSetup(projectId);
       if (setupPlan) {
         const setupBlockReason = getLaunchBlockedReason(setupPlan);
@@ -582,6 +704,8 @@ export const processService = {
         launchRuntimeMode === "http"
           ? await findAvailablePort(reservedPorts, avoid)
           : null;
+      const effectiveHttpPort =
+        launchRuntimeMode === "http" ? (calcomApiProxyPort ?? port) : null;
       const id = instanceId();
       const env: NodeJS.ProcessEnv = { ...process.env };
       if (port != null) env.PORT = String(port);
@@ -697,7 +821,10 @@ export const processService = {
         .replace(/\.exe$/i, "")
         .replace(/\.cmd$/i, "")
         .toLowerCase();
-      if (port != null && (resolvedBase === "python" || resolvedBase === "python3")) {
+      if (
+        port != null &&
+        (resolvedBase === "python" || resolvedBase === "python3")
+      ) {
         args = applyPythonPortArgs(args, port);
       }
 
@@ -732,6 +859,15 @@ export const processService = {
         }
       }
 
+      if (calcomApiProxyPort != null) {
+        env.CALCOM_API_PROXY_PORT = String(calcomApiProxyPort);
+      }
+
+      // `.env` / profile env often set PORT; re-assert ours so the child binds a free port (retry may pick another).
+      if (port != null && launchRuntimeMode === "http") {
+        env.PORT = String(port);
+      }
+
       const now = new Date().toISOString();
       const fullCommand = [resolvedCommand, ...args].join(" ");
 
@@ -740,7 +876,7 @@ export const processService = {
         lastStartedAt: now,
         lastStoppedAt: null,
         lastStatus: "running",
-        lastPort: port,
+        lastPort: effectiveHttpPort,
         lastCommand: fullCommand,
         lastLaunchProfileId: launchProfileId,
         lastError: null,
@@ -748,8 +884,13 @@ export const processService = {
         lastPortConflictResolution: options.portConflictResolution ?? null,
       });
 
-      if (options.fallbackFromInstanceId && options.alreadyTriedProfileFallback) {
-        const cmd = [profile.command, ...(profile.args ?? [])].filter(Boolean).join(" ");
+      if (
+        options.fallbackFromInstanceId &&
+        options.alreadyTriedProfileFallback
+      ) {
+        const cmd = [profile.command, ...(profile.args ?? [])]
+          .filter(Boolean)
+          .join(" ");
         appendLog(
           options.fallbackFromInstanceId,
           "stderr",
@@ -767,10 +908,10 @@ export const processService = {
         startedAt: now,
         exitedAt: null,
         exitCode: null,
-        detectedPorts: port != null ? [port] : [],
+        detectedPorts: effectiveHttpPort != null ? [effectiveHttpPort] : [],
         readyUrls:
-          launchRuntimeMode === "http" && port != null
-            ? [`http://localhost:${port}`]
+          launchRuntimeMode === "http" && effectiveHttpPort != null
+            ? [`http://localhost:${effectiveHttpPort}`]
             : [],
         runtimeMode: launchRuntimeMode,
         logFilePath: null,
@@ -798,7 +939,7 @@ export const processService = {
       PROCESSES.set(id, child);
       instance.pid = child.pid ?? 0;
       savePids();
-      const wasRetryAfterPortFailure = options.retriedAfterPortFailure === true;
+      const portBindRetriesSoFar = options.portBindRetryCount ?? 0;
 
       child.stdout?.on("data", (chunk) => {
         const raw = chunk.toString();
@@ -867,12 +1008,20 @@ export const processService = {
         }
       });
 
-      if (launchRuntimeMode === "http" && port != null) {
+      if (launchRuntimeMode === "http" && effectiveHttpPort != null) {
         const probeStartAt = Date.now();
-        const mergedProbe = mergeProbeConfig(frameworkKey, DEFAULT_PROBE_CONFIG);
+        const mergedProbe = mergeProbeConfig(
+          frameworkKey,
+          DEFAULT_PROBE_CONFIG,
+        );
+        const useStrictAssignedPortOnly = calcomApiProxyPort != null;
         const candidatePorts = [
-          port,
-          ...getFallbackPortsForFramework(frameworkKey).filter((p) => p !== port),
+          effectiveHttpPort,
+          ...(useStrictAssignedPortOnly
+            ? []
+            : getFallbackPortsForFramework(frameworkKey).filter(
+                (p) => p !== effectiveHttpPort,
+              )),
         ];
 
         void (async () => {
@@ -883,7 +1032,9 @@ export const processService = {
             const stdoutDetected = await detectPortFromProcessOutput(child, {
               timeoutMs: 15_000,
             });
-            if (stdoutDetected?.port) {
+            // Cal.com api-proxy logs upstream targets (:3003/:3004) that are NOT its own listen port.
+            // For this special flow, trust the assigned env-driven proxy port instead of stdout parse.
+            if (stdoutDetected?.port && calcomApiProxyPort == null) {
               const detectedPort = stdoutDetected.port;
               logger.info(
                 "Port detected from stdout parse:",
@@ -931,19 +1082,30 @@ export const processService = {
               maxWait: remaining,
             };
 
-            const probeRes = await progressiveProbePorts(
-              cfg,
-              child,
-              candidatePorts,
-              {
-                startAt: probeStartAt,
-                maxWaitMs: remaining,
-                httpTimeoutMs: 2000,
-              },
-            );
+            const probeRes =
+              useStrictAssignedPortOnly || candidatePorts.length <= 1
+                ? await progressiveProbe(
+                    { ...cfg, port: effectiveHttpPort },
+                    child,
+                    {
+                      startAt: probeStartAt,
+                      maxWaitMs: remaining,
+                    },
+                  )
+                : await progressiveProbePorts(cfg, child, candidatePorts, {
+                    startAt: probeStartAt,
+                    maxWaitMs: remaining,
+                    httpTimeoutMs: 2000,
+                  });
 
-            if (probeRes.success && probeRes.port) {
-              const detectedPort = probeRes.port;
+            if (
+              probeRes.success &&
+              (useStrictAssignedPortOnly ||
+                ("port" in probeRes && probeRes.port))
+            ) {
+              const detectedPort = useStrictAssignedPortOnly
+                ? effectiveHttpPort
+                : probeRes.port!;
               logger.info(
                 "Port detected from progressive port probing:",
                 detectedPort,
@@ -967,7 +1129,8 @@ export const processService = {
                 // ignore
               }
               const probeSeconds = Math.round(mergedProbe.maxWait / 1000);
-              instFinal.lastError = enrichLaunchProbeTimeoutMessage(probeSeconds);
+              instFinal.lastError =
+                enrichLaunchProbeTimeoutMessage(probeSeconds);
               instFinal.diagnostics = diagnosticsFromMessage({
                 stage: "runtime",
                 taxonomyCode: "RUNTIME_READY_NOT_DETECTED",
@@ -1077,47 +1240,35 @@ export const processService = {
         savePids();
         notifyRunningState();
 
-        if (code !== 0 && code != null) {
-          const proj = getProject(projectId);
-          const projectName = proj?.name ?? projectId;
-          const win = getMainWindow();
-          if (win && !win.isDestroyed()) {
-            win.webContents.send("launch:processExited", {
-              projectId,
-              projectName,
-              exitCode: code,
-              instanceId: id,
-            });
-          }
-          try {
-            if (Notification.isSupported()) {
-              new Notification({
-                title: "runmyrepo",
-                body: `${projectName} stopped unexpectedly (exit code ${code})`,
-              }).show();
-            }
-          } catch {
-            // ignore
-          }
-        }
-
-        // If app failed because port was not available (e.g. Remotion with --port 3000 in script), retry once with next port.
+        // If app failed because port was not available, retry with the next free PORT (see env.PORT re-assertion above).
         if (
           launchRuntimeMode === "http" &&
           code !== 0 &&
           code != null &&
-          !wasRetryAfterPortFailure
+          portBindRetriesSoFar < MAX_PORT_BIND_RETRIES
         ) {
-          logService.getTail(id, 80).then((tail) => {
+          logService.getTail(id, 160).then((tail) => {
             if (tail && isPortUnavailableError(tail)) {
+              const conflictPort = parseInUsePortFromLog(tail);
+              const avoidList = [
+                ...new Set<number>([
+                  ...(options.portsToAvoid ?? []),
+                  ...(effectiveHttpPort != null ? [effectiveHttpPort] : []),
+                  ...(conflictPort != null ? [conflictPort] : []),
+                ]),
+              ];
               logger.info(
-                "Port unavailable error detected, retrying with next port",
+                "Port unavailable in logs; retrying with next assigned port",
                 projectId,
+                "avoid",
+                avoidList,
+                "attempt",
+                portBindRetriesSoFar + 1,
               );
               setTimeout(() => {
                 processService.start(projectId, launchProfileId, {
-                  retriedAfterPortFailure: true,
-                  portsToAvoid: port != null ? [port] : [],
+                  portBindRetryCount: portBindRetriesSoFar + 1,
+                  portsToAvoid: avoidList,
                   alreadyTriedProfileFallback:
                     options.alreadyTriedProfileFallback === true,
                 });
@@ -1156,7 +1307,7 @@ export const processService = {
               }
               setTimeout(() => {
                 void processService.start(projectId, nextProf.id, {
-                  retriedAfterPortFailure: options.retriedAfterPortFailure,
+                  portBindRetryCount: 0,
                   portConflictResolution: options.portConflictResolution,
                   portsToAvoid: options.portsToAvoid,
                   alreadyTriedProfileFallback: true,
@@ -1165,40 +1316,54 @@ export const processService = {
               }, 500);
               return;
             }
-            const truncated =
-              tail.length > SESSION_ERROR_LOG_MAX_CHARS
-                ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
-                : tail || (instance.lastError ?? "");
-            upsertSession({
+            finalizeFailedExit({
               projectId,
-              lastStoppedAt: instance.exitedAt,
-              lastStatus: "error",
-              lastError: truncated,
+              instanceId: id,
+              exitedAt: instance.exitedAt,
+              tail: tail || "",
+              code,
+              lastErrorFallback: instance.lastError ?? "",
             });
           });
         } else if (code !== 0 && code != null) {
           logService.getTail(id, 100).then((tail) => {
-            const truncated =
-              tail.length > SESSION_ERROR_LOG_MAX_CHARS
-                ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
-                : tail || (instance.lastError ?? "");
-            upsertSession({
+            finalizeFailedExit({
               projectId,
-              lastStoppedAt: instance.exitedAt,
-              lastStatus: "error",
-              lastError: truncated,
+              instanceId: id,
+              exitedAt: instance.exitedAt,
+              tail: tail || "",
+              code,
+              lastErrorFallback: instance.lastError ?? "",
             });
           });
         } else {
-          const lastStatus = instance.status === "failed" ? "error" : "stopped";
-          upsertSession({
-            projectId,
-            lastStoppedAt: instance.exitedAt,
-            lastStatus,
-            lastError:
-              instance.status === "failed"
-                ? (instance.lastError ?? null)
-                : null,
+          // code === 0, or null (signal / no code). Null skips the branches above, so we would
+          // otherwise never run log-based root-cause (e.g. Cal.com HPM ECONNREFUSED then exit).
+          logService.getTail(id, 100).then((tail) => {
+            const rootCause = detectRootCause(tail || "");
+            const surfaceLogHint =
+              rootCause != null && (code == null || code !== 0);
+            if (surfaceLogHint) {
+              finalizeFailedExit({
+                projectId,
+                instanceId: id,
+                exitedAt: instance.exitedAt,
+                tail: tail || "",
+                code: code ?? -1,
+                lastErrorFallback: instance.lastError ?? "",
+              });
+              return;
+            }
+            const lastStatus = instance.status === "failed" ? "error" : "stopped";
+            upsertSession({
+              projectId,
+              lastStoppedAt: instance.exitedAt,
+              lastStatus,
+              lastError:
+                instance.status === "failed"
+                  ? (instance.lastError ?? null)
+                  : null,
+            });
           });
         }
       });
