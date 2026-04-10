@@ -903,41 +903,6 @@ export async function runAutomatedStep(
           sendProgress(text.length > 140 ? `${text.slice(0, 140)}…` : text);
         }
       };
-      if (
-        step.packageManager === "pnpm" &&
-        stepId === "dep_node" &&
-        runCommandCheck("corepack --version", cwd, project.path)
-      ) {
-        sendProgress("Preparing pnpm via corepack (enable + install)…");
-        const corepackRoot = project.path;
-        const enablePrep = await runPnpmCommand(
-          "corepack enable",
-          corepackRoot,
-          env,
-          logInstanceId,
-        );
-        if (enablePrep.code !== 0) {
-          appendLog(
-            logInstanceId,
-            "stderr",
-            enablePrep.stderr || "corepack enable exited non-zero; continuing",
-          );
-        }
-        const corepackPrep = await runPnpmCommand(
-          "corepack install",
-          corepackRoot,
-          env,
-          logInstanceId,
-        );
-        if (corepackPrep.code !== 0) {
-          appendLog(
-            logInstanceId,
-            "stderr",
-            corepackPrep.stderr ||
-              "corepack install exited non-zero; continuing",
-          );
-        }
-      }
       logger.debug("[INSTALL]", installCommand, "in", cwd);
       sendProgress(
         step.packageCount
