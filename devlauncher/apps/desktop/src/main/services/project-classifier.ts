@@ -185,6 +185,128 @@ function getExamplesCandidateDirs(projectPath: string): string[] {
     .filter((p) => fileExists(p));
 }
 
+function normalizeSourceRepoName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function isKnownFrameworkSourceName(name: string | null): boolean {
+  if (!name) return false;
+  return NPM_FRAMEWORK_SOURCE_NAMES.has(normalizeSourceRepoName(name));
+}
+
+function hasAnyDirectory(projectPath: string, names: string[]): boolean {
+  return names.some((name) => fileExists(path.join(projectPath, name)));
+}
+
+function hasAnyFile(projectPath: string, names: string[]): boolean {
+  return names.some((name) => fileExists(path.join(projectPath, name)));
+}
+
+function rootHasAppEntrypoint(projectPath: string): boolean {
+  if (
+    hasAnyFile(projectPath, [
+      "next.config.js",
+      "next.config.mjs",
+      "next.config.ts",
+      "astro.config.js",
+      "astro.config.mjs",
+      "astro.config.ts",
+      "nuxt.config.js",
+      "nuxt.config.ts",
+      "remix.config.js",
+      "remix.config.mjs",
+      "remix.config.ts",
+      "svelte.config.js",
+      "svelte.config.cjs",
+      "svelte.config.ts",
+      "vite.config.js",
+      "vite.config.mjs",
+      "vite.config.ts",
+      "server.js",
+      "server.ts",
+      "main.go",
+      "manage.py",
+      "app.py",
+      "main.py",
+      "Dockerfile",
+    ])
+  ) {
+    return true;
+  }
+  return (
+    fileExists(path.join(projectPath, "app")) ||
+    fileExists(path.join(projectPath, "pages")) ||
+    fileExists(path.join(projectPath, "src", "app")) ||
+    fileExists(path.join(projectPath, "src", "pages")) ||
+    fileExists(path.join(projectPath, "src", "routes"))
+  );
+}
+
+function rootStartScriptLooksOrchestrated(
+  scripts: Record<string, unknown>,
+): boolean {
+  const combined = ["start", "dev", "serve", "develop"]
+    .map((key) => String(scripts[key] ?? ""))
+    .filter(Boolean)
+    .join(" && ");
+  if (!combined) return false;
+  return /\b(?:turbo|lerna|nx|workspace|workspaces)\b/i.test(combined)
+    || /\bpnpm\s+(?:-r|--recursive|--filter)\b/i.test(combined)
+    || /\byarn\s+workspace\b/i.test(combined)
+    || /\bnpm\s+run\s+\S+\s+--workspace\b/i.test(combined);
+}
+
+function rootStartScriptLooksDocsOrExamples(
+  scripts: Record<string, unknown>,
+): boolean {
+  const combined = ["start", "dev", "serve", "develop"]
+    .map((key) => String(scripts[key] ?? ""))
+    .filter(Boolean)
+    .join(" && ");
+  if (!combined) return false;
+  return /\b(?:docs?|website|playground|demo|example|benchmark|storybook)\b/i.test(
+    combined,
+  );
+}
+
+function looksLikeFrameworkSourceRepo(
+  projectPath: string,
+  packageShortName: string | null,
+  scripts: Record<string, unknown>,
+): boolean {
+  if (isKnownFrameworkSourceName(packageShortName)) return true;
+  if (
+    hasAnyDirectory(projectPath, [
+      "benchmarks",
+      "fixtures",
+      "playgrounds",
+      "playground",
+      "examples",
+      "example",
+      "docs",
+      "website",
+    ]) &&
+    (rootStartScriptLooksOrchestrated(scripts) ||
+      rootStartScriptLooksDocsOrExamples(scripts))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function rootMonorepoLooksRunnableApp(
+  projectPath: string,
+  packageShortName: string | null,
+  scripts: Record<string, unknown>,
+): boolean {
+  if (rootStartScriptLooksOrchestrated(scripts)) return false;
+  if (rootStartScriptLooksDocsOrExamples(scripts)) return false;
+  if (looksLikeFrameworkSourceRepo(projectPath, packageShortName, scripts)) {
+    return false;
+  }
+  return rootHasAppEntrypoint(projectPath);
+}
+
 /** True when package.json has scripts for local development/verification (e.g. npm test). */
 function hasNpmWorkflowScript(scripts: Record<string, unknown>): boolean {
   const keys = Object.keys(scripts);
@@ -233,6 +355,7 @@ export function classifyProject(projectPath: string): ProjectClassification {
   );
   const lernaJson = fileExists(path.join(projectPath, "lerna.json"));
   const rootPkg = fileExists(pkgPath) ? (safeReadJson(pkgPath) as any) : null;
+  const npmShort = npmPackageShortName(rootPkg);
   const hasWorkspaces =
     rootPkg &&
     typeof rootPkg === "object" &&
@@ -245,13 +368,6 @@ export function classifyProject(projectPath: string): ProjectClassification {
     fileExists(dockerComposeYamlPath) ||
     composeAlt1 ||
     composeAlt2;
-  if (hasDockerConfig) {
-    return {
-      type: "app",
-      confidence: 0.9,
-      reason: "Docker configuration found",
-    };
-  }
 
   // Static detection: root index.html / public entry points.
   const indexHtml = path.join(projectPath, "index.html");
@@ -291,18 +407,37 @@ export function classifyProject(projectPath: string): ProjectClassification {
     pnpmWorkspace ||
     lernaJson;
 
-  if (hasMonorepoSignals && hasStartScript) {
-    return {
-      type: "app",
-      confidence: 0.8,
-      reason:
-        "Root package.json defines a runnable script (including turbo/pnpm workspace orchestration)",
-      suggestion:
-        "This repo has monorepo structure; you can run from the root or open a specific package folder.",
-      monorepoStructure: true,
-    };
-  }
   if (hasMonorepoSignals) {
+    if (
+      looksLikeFrameworkSourceRepo(projectPath, npmShort, scripts) &&
+      !rootMonorepoLooksRunnableApp(projectPath, npmShort, scripts)
+    ) {
+      return {
+        type: "monorepo",
+        confidence: 0.82,
+        reason: npmShort
+          ? `Workspace root package "${npmShort}" looks like framework/package source rather than a single runnable app`
+          : "Workspace root looks like framework/package source rather than a single runnable app",
+        suggestion:
+          "This repo looks like framework source code. Try examples/ or a specific package/app inside the workspace.",
+        exampleDirs: getExamplesCandidateDirs(projectPath),
+        monorepoStructure: true,
+      };
+    }
+    if (
+      hasStartScript &&
+      rootMonorepoLooksRunnableApp(projectPath, npmShort, scripts)
+    ) {
+      return {
+        type: "app",
+        confidence: 0.72,
+        reason:
+          "Workspace root has app entrypoints plus a runnable start/dev script",
+        suggestion:
+          "This repo also has monorepo structure; if the root launch is not what you want, open a specific package folder.",
+        monorepoStructure: true,
+      };
+    }
     return {
       type: "monorepo",
       confidence: 0.85,
@@ -320,8 +455,6 @@ export function classifyProject(projectPath: string): ProjectClassification {
       monorepoStructure: true,
     };
   }
-
-  const npmShort = npmPackageShortName(pkgJson);
   const hasExportsOrMainEarly =
     pkgJson &&
     typeof pkgJson === "object" &&
@@ -382,13 +515,14 @@ export function classifyProject(projectPath: string): ProjectClassification {
     typeof pkgJson === "object" &&
     hasStartScript &&
     hasExportsOrMainEarly &&
-    npmShort &&
-    NPM_FRAMEWORK_SOURCE_NAMES.has(npmShort)
+    looksLikeFrameworkSourceRepo(projectPath, npmShort, scripts)
   ) {
     return {
       type: "library",
       confidence: 0.78,
-      reason: `npm package "${npmShort}" is a known HTTP framework source (start/dev is for tooling or examples)`,
+      reason: npmShort
+        ? `npm package "${npmShort}" is a known framework/source repo (start/dev is for tooling or examples)`
+        : "Package looks like framework/source repo (start/dev is for tooling or examples)",
       exampleDirs: getExamplesCandidateDirs(projectPath),
     };
   }
@@ -630,6 +764,16 @@ export function classifyProject(projectPath: string): ProjectClassification {
       confidence: 0.2,
       reason: "Unable to infer runnable entry points",
       suggestion: "Check the README for setup instructions.",
+    };
+  }
+
+  if (hasDockerConfig) {
+    return {
+      type: "app",
+      confidence: 0.6,
+      reason: "Docker configuration found with no stronger library/monorepo signals",
+      suggestion:
+        "This project may run primarily through Docker. Review setup steps before launching.",
     };
   }
 
