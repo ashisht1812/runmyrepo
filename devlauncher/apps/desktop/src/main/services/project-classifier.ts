@@ -34,6 +34,45 @@ function safeReadJson(p: string): unknown | null {
   }
 }
 
+const VITE_CONFIG_NAMES = [
+  "vite.config.ts",
+  "vite.config.mjs",
+  "vite.config.js",
+  "vite.config.cjs",
+] as const;
+
+/** Vite apps often ship a root index.html; do not classify those as static-only. */
+function hasViteProjectRootSignals(projectPath: string): boolean {
+  for (const name of VITE_CONFIG_NAMES) {
+    if (fileExists(path.join(projectPath, name))) return true;
+  }
+  const pkg = safeReadJson(path.join(projectPath, "package.json")) as Record<
+    string,
+    unknown
+  > | null;
+  if (!pkg || typeof pkg !== "object") return false;
+  const depLike = (k: string) =>
+    (pkg as Record<string, unknown>)[k] as Record<string, unknown> | undefined;
+  const deps = {
+    ...depLike("dependencies"),
+    ...depLike("devDependencies"),
+  };
+  if (
+    "vite" in deps ||
+    "@vitejs/plugin-vue" in deps ||
+    "@vitejs/plugin-react" in deps ||
+    "@vitejs/plugin-react-swc" in deps
+  ) {
+    return true;
+  }
+  const scripts = depLike("scripts");
+  if (!scripts || typeof scripts !== "object") return false;
+  const combined = ["dev", "start", "serve", "build"]
+    .map((key) => String((scripts as Record<string, unknown>)[key] ?? ""))
+    .join(" ");
+  return /\bvite\b/i.test(combined);
+}
+
 function readUtf8(p: string): string | null {
   try {
     return fs.readFileSync(p, "utf-8");
@@ -46,7 +85,10 @@ function npmPackageShortName(pkg: unknown): string | null {
   if (!pkg || typeof pkg !== "object") return null;
   const n = (pkg as { name?: unknown }).name;
   if (typeof n !== "string") return null;
-  return n.replace(/^@[^/]+\//, "").toLowerCase().trim();
+  return n
+    .replace(/^@[^/]+\//, "")
+    .toLowerCase()
+    .trim();
 }
 
 const NPM_FRAMEWORK_SOURCE_NAMES = new Set([
@@ -250,10 +292,12 @@ function rootStartScriptLooksOrchestrated(
     .filter(Boolean)
     .join(" && ");
   if (!combined) return false;
-  return /\b(?:turbo|lerna|nx|workspace|workspaces)\b/i.test(combined)
-    || /\bpnpm\s+(?:-r|--recursive|--filter)\b/i.test(combined)
-    || /\byarn\s+workspace\b/i.test(combined)
-    || /\bnpm\s+run\s+\S+\s+--workspace\b/i.test(combined);
+  return (
+    /\b(?:turbo|lerna|nx|workspace|workspaces)\b/i.test(combined) ||
+    /\bpnpm\s+(?:-r|--recursive|--filter)\b/i.test(combined) ||
+    /\byarn\s+workspace\b/i.test(combined) ||
+    /\bnpm\s+run\s+\S+\s+--workspace\b/i.test(combined)
+  );
 }
 
 function rootStartScriptLooksDocsOrExamples(
@@ -375,7 +419,7 @@ export function classifyProject(projectPath: string): ProjectClassification {
     path.join(projectPath, "public", "index.html"),
   );
   const hasStaticEntrypoint = fileExists(indexHtml) || publicIndex;
-  if (hasStaticEntrypoint) {
+  if (hasStaticEntrypoint && !hasViteProjectRootSignals(projectPath)) {
     return {
       type: "static",
       confidence: 0.8,
@@ -489,11 +533,7 @@ export function classifyProject(projectPath: string): ProjectClassification {
     hasExportsOrMainEarly
   ) {
     const devScript = String(
-      scripts.dev ??
-        scripts.start ??
-        scripts.serve ??
-        scripts.develop ??
-        "",
+      scripts.dev ?? scripts.start ?? scripts.serve ?? scripts.develop ?? "",
     );
     if (
       /\b(?:docs|storybook|test|example|playground|demo|vitest|jest|mocha|tap|cypress|playwright)\b/i.test(
@@ -771,7 +811,8 @@ export function classifyProject(projectPath: string): ProjectClassification {
     return {
       type: "app",
       confidence: 0.6,
-      reason: "Docker configuration found with no stronger library/monorepo signals",
+      reason:
+        "Docker configuration found with no stronger library/monorepo signals",
       suggestion:
         "This project may run primarily through Docker. Review setup steps before launching.",
     };
