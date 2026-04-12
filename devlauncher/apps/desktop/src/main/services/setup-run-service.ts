@@ -160,6 +160,13 @@ function canWriteToDirectory(dir: string): boolean {
   }
 }
 
+/** Prevent pnpm from attaching to a parent workspace (e.g. harness root); keeps deps in the project folder. */
+function ensurePnpmIgnoresParentWorkspace(command: string): string {
+  if (!/^pnpm(?:\.cmd)?\b/i.test(command)) return command;
+  if (/\s--ignore-workspace\b/i.test(command)) return command;
+  return command.replace(/^pnpm(?:\.cmd)?\b/i, "$& --ignore-workspace");
+}
+
 function ensurePnpmFlag(command: string, flag: string): string {
   if (!/^pnpm(?:\.cmd)?\b/i.test(command)) return command;
   const escapedFlag = flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -840,6 +847,7 @@ export async function runAutomatedStep(
         env.HUSKY = "0";
       }
       if (step.packageManager === "pnpm" && stepId === "dep_node") {
+        installCommand = ensurePnpmIgnoresParentWorkspace(installCommand);
         env.npm_config_auto_install_peers = "true";
         const pnpmVersion = getPnpmVersionInfo(cwd, project.path);
         ensurePnpmNpmrc(cwd, pnpmVersion);

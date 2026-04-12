@@ -387,6 +387,11 @@ function upsertFlag(args: string[], flag: string, value: string): string[] {
   return [...args, flag, value];
 }
 
+function ensurePnpmIgnoresParentWorkspace(args: string[]): string[] {
+  if (args.includes("--ignore-workspace")) return args;
+  return ["--ignore-workspace", ...args];
+}
+
 function applyPythonPortArgs(args: string[], port: number): string[] {
   // Django: manage.py runserver [addr:port]
   const manageIdx = args.findIndex((a) => a.endsWith("manage.py"));
@@ -756,6 +761,9 @@ export const processService = {
         .replace(/\.cmd$/i, "")
         .toLowerCase();
       const isPackageManager = ["npm", "pnpm", "yarn"].includes(cmdName);
+      if (cmdName === "pnpm") {
+        args = ensurePnpmIgnoresParentWorkspace(args);
+      }
       if (
         isPackageManager &&
         args[0] !== "run" &&
