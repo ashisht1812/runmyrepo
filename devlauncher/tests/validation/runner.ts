@@ -131,6 +131,24 @@ const activeRepos = (
     : REPOS
 ).slice(0, repoLimit ?? REPOS.length);
 
+/** When stdout is piped/redirected (e.g. cmd >> file), Node may fully buffer; sync append enables live tail. */
+const validationLiveLogFile = process.env.VALIDATION_LOG_FILE?.trim() || null;
+
+function appendValidationLiveLog(chunk: string): void {
+  if (!validationLiveLogFile || chunk.length === 0) return;
+  try {
+    fs.appendFileSync(validationLiveLogFile, chunk, "utf8");
+  } catch {
+    /* ignore */
+  }
+}
+
+function logValidationLine(message: string): void {
+  const line = `${message}\n`;
+  process.stdout.write(line);
+  appendValidationLiveLog(line);
+}
+
 function ensureDir(dir: string): void {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
@@ -612,11 +630,13 @@ async function runRepo(repo: TestRepo): Promise<WorkerRepoResult> {
       const text = chunk.toString();
       stdout += text;
       process.stdout.write(text);
+      appendValidationLiveLog(text);
     });
     child.stderr.on("data", (chunk) => {
       const text = chunk.toString();
       stderr += text;
       process.stderr.write(text);
+      appendValidationLiveLog(text);
     });
 
     const timer = setTimeout(() => {
@@ -671,21 +691,25 @@ async function main(): Promise<void> {
   const results: WorkerRepoResult[] = [];
 
   writeResults(results, envInfo, rateLimit);
-  console.log(
+  logValidationLine(
     `[validation] starting sequential validation for ${activeRepos.length} repos`,
   );
 
   for (const [index, repo] of activeRepos.entries()) {
-    console.log(`[validation] ${index + 1}/${activeRepos.length} ${repo.slug}`);
+    logValidationLine(
+      `[validation] ${index + 1}/${activeRepos.length} ${repo.slug}`,
+    );
     const result = await runRepo(repo);
     results.push(result);
     writeResults(results, envInfo, rateLimit);
   }
 
-  console.log(`[validation] wrote ${resultsPath}`);
+  logValidationLine(`[validation] wrote ${resultsPath}`);
 }
 
 void main().catch((error) => {
-  console.error("[validation] fatal", error);
+  const msg = `[validation] fatal ${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`;
+  process.stderr.write(msg);
+  appendValidationLiveLog(msg);
   process.exitCode = 1;
 });
