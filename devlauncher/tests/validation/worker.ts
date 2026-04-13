@@ -92,7 +92,8 @@ const userDataRoot = process.env.RUNMYREPO_VALIDATION_USERDATA_ROOT
   : path.resolve(process.cwd(), ".electron-userData");
 const workerResultPrefix = "__RUNMYREPO_VALIDATION_RESULT__=";
 const prelaunchTimeoutMs = 180_000;
-const installTimeoutMs = 180_000;
+/** Wall-clock budget for prerequisite + dependency install steps (each step can take up to setup-run hard timeout). */
+const installTimeoutMs = 1_800_000;
 /** Large Next.js stores (e.g. commerce) can exceed 120s before the dev server reports running. */
 const launchTimeoutMs = 240_000;
 
@@ -477,9 +478,6 @@ async function main(): Promise<void> {
       let launchPlan =
         (await setupAnalysisService.analyzeSetup(projectId)) ?? plan;
       for (const step of launchPlan.steps) {
-        if (Date.now() > installDeadline) {
-          throw new Error("Timed out during install before launch");
-        }
         if (
           step.kind === "prerequisite" &&
           step.status !== "pass" &&
@@ -487,6 +485,9 @@ async function main(): Promise<void> {
             step.id === "prereq_pnpm" ||
             step.id === "prereq_yarn")
         ) {
+          if (Date.now() > installDeadline) {
+            throw new Error("Timed out during install before launch");
+          }
           const prereq = await setupRunService.runPrerequisiteInstall(
             projectId,
             step.id,
@@ -505,15 +506,15 @@ async function main(): Promise<void> {
       }
 
       for (const step of launchPlan.steps) {
-        if (Date.now() > installDeadline) {
-          throw new Error("Timed out during dependency install");
-        }
         if (
           step.kind === "dependency" &&
           step.status !== "pass" &&
           step.status !== "warning" &&
           step.status !== "waiting"
         ) {
+          if (Date.now() > installDeadline) {
+            throw new Error("Timed out during dependency install");
+          }
           const dep = await setupRunService.runAutomatedStep(
             projectId,
             step.id,

@@ -387,8 +387,16 @@ function upsertFlag(args: string[], flag: string, value: string): string[] {
   return [...args, flag, value];
 }
 
-function ensurePnpmIgnoresParentWorkspace(args: string[]): string[] {
+function ensurePnpmIgnoresParentWorkspace(
+  args: string[],
+  projectRoot: string,
+): string[] {
   if (args.includes("--ignore-workspace")) return args;
+  const wsYaml = path.join(projectRoot, "pnpm-workspace.yaml");
+  const wsYml = path.join(projectRoot, "pnpm-workspace.yml");
+  if (fs.existsSync(wsYaml) || fs.existsSync(wsYml)) {
+    return args;
+  }
   return ["--ignore-workspace", ...args];
 }
 
@@ -762,7 +770,7 @@ export const processService = {
         .toLowerCase();
       const isPackageManager = ["npm", "pnpm", "yarn"].includes(cmdName);
       if (cmdName === "pnpm") {
-        args = ensurePnpmIgnoresParentWorkspace(args);
+        args = ensurePnpmIgnoresParentWorkspace(args, cwd);
       }
       if (
         isPackageManager &&
@@ -1362,7 +1370,8 @@ export const processService = {
               });
               return;
             }
-            const lastStatus = instance.status === "failed" ? "error" : "stopped";
+            const lastStatus =
+              instance.status === "failed" ? "error" : "stopped";
             upsertSession({
               projectId,
               lastStoppedAt: instance.exitedAt,

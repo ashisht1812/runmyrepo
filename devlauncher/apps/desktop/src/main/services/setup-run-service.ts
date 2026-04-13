@@ -160,10 +160,22 @@ function canWriteToDirectory(dir: string): boolean {
   }
 }
 
-/** Prevent pnpm from attaching to a parent workspace (e.g. harness root); keeps deps in the project folder. */
-function ensurePnpmIgnoresParentWorkspace(command: string): string {
+/**
+ * Prevent pnpm from attaching to a parent workspace (e.g. validation harness root).
+ * If the project already has `pnpm-workspace.yaml`, do **not** add `--ignore-workspace`:
+ * pnpm would skip that file too and break catalog-based overrides (ERR_PNPM_CATALOG_IN_OVERRIDES).
+ */
+function ensurePnpmIgnoresParentWorkspace(
+  command: string,
+  projectRoot: string,
+): string {
   if (!/^pnpm(?:\.cmd)?\b/i.test(command)) return command;
   if (/\s--ignore-workspace\b/i.test(command)) return command;
+  const wsYaml = path.join(projectRoot, "pnpm-workspace.yaml");
+  const wsYml = path.join(projectRoot, "pnpm-workspace.yml");
+  if (fs.existsSync(wsYaml) || fs.existsSync(wsYml)) {
+    return command;
+  }
   return command.replace(/^pnpm(?:\.cmd)?\b/i, "$& --ignore-workspace");
 }
 
@@ -792,8 +804,7 @@ export async function runAutomatedStep(
     if (!pmReady.ok) {
       setInstallInProgress(projectId, false);
       const msg =
-        pmReady.message ??
-        `${packageManager} is required but not available.`;
+        pmReady.message ?? `${packageManager} is required but not available.`;
       progress(msg);
       appendLog(projectId, "stderr", `${msg}\n`);
       return Promise.resolve({
@@ -847,7 +858,10 @@ export async function runAutomatedStep(
         env.HUSKY = "0";
       }
       if (step.packageManager === "pnpm" && stepId === "dep_node") {
-        installCommand = ensurePnpmIgnoresParentWorkspace(installCommand);
+        installCommand = ensurePnpmIgnoresParentWorkspace(
+          installCommand,
+          project.path,
+        );
         env.npm_config_auto_install_peers = "true";
         const pnpmVersion = getPnpmVersionInfo(cwd, project.path);
         ensurePnpmNpmrc(cwd, pnpmVersion);
@@ -1295,7 +1309,8 @@ export async function runAutomatedStep(
                 stderr:
                   [retryInstall.stderr, retryInstall.stdout]
                     .filter(Boolean)
-                    .join("\n") || combinedFailureOutput ||
+                    .join("\n") ||
+                  combinedFailureOutput ||
                   stderr,
               });
               return;

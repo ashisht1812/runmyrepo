@@ -42,7 +42,9 @@ export const FRAMEWORK_PROBE_OVERRIDES: Record<
     httpTimeout: 10000,
     probeSchedule: [
       5000, 10000, 20000, 35000, 50000, 60000, 75000, 90000, 105000, 120000,
+      150000, 180000, 210000, 240000,
     ],
+    maxWait: 240_000,
   },
   ghost: {
     probeSchedule: [10000, 20000, 30000, 45000, 60000],
