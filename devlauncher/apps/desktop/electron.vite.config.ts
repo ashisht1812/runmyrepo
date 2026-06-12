@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import react from "@vitejs/plugin-react";
+import { HOST_APP_RENDERER_DEV_PORT } from "./src/main/host-app-ports";
 
 export default defineConfig({
   main: {
@@ -61,6 +62,10 @@ export default defineConfig({
     plugins: [react()],
     css: {
       postcss: resolve(__dirname, "postcss.config.js"),
+    },
+    server: {
+      port: HOST_APP_RENDERER_DEV_PORT,
+      strictPort: true,
     },
   },
 });

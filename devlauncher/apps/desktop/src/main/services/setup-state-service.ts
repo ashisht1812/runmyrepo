@@ -49,6 +49,12 @@ export function getProjectIdsNeedingSetup(): string[] {
   return rows.map((r) => r.project_id);
 }
 
+/** Clear persisted setup progress so the project can go through setup again without re-importing. */
+export function resetProjectSetupState(projectId: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(projectId);
+}
+
 export function getSetupState(projectId: string): ProjectSetupState | null {
   const db = getDb();
   const row = db.prepare('SELECT * FROM project_setup_state WHERE project_id = ?').get(projectId) as

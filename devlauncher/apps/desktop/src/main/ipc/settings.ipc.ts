@@ -5,6 +5,7 @@ import { startWatching } from '../services/watch-service.js';
 import { removeProjectsByRootPath } from '../services/inventory-service.js';
 import { clearAllCache, getCacheStats } from '../services/cache-service.js';
 import type { AppSettings } from '@devlauncher/shared';
+import { invalidateCargoResolverCache } from '../services/setup-analysis-service.js';
 
 function isBareDriveRoot(p: string): boolean {
   const normalized = p.replace(/[/\\]+$/, '').trim();
@@ -40,6 +41,7 @@ export function registerSettingsIpc(): void {
       }
     }
     saveSettings(settings);
+    invalidateCargoResolverCache();
     startWatching();
     const result = getSettings();
     return warnings.length > 0 ? { ...result, warnings } : result;
@@ -62,17 +64,47 @@ export function registerSettingsIpc(): void {
     return getScanRootsWithMetadata();
   });
 
-  ipcMain.handle('dialog:showOpenDirectory', async () => {
+  ipcMain.handle(
+    'dialog:showOpenDirectory',
+    async (_event, opts?: { title?: string }) => {
     const win = getMainWindow();
     const result = await dialog.showOpenDialog(win ?? undefined, {
       properties: ['openDirectory'],
-      title: 'Add folder to scan',
+      title: opts?.title ?? 'Add folder to scan',
     });
     if (result.canceled || result.filePaths.length === 0) {
       return { cancelled: true as const };
     }
     return { path: result.filePaths[0], cancelled: false as const };
-  });
+    },
+  );
+
+  ipcMain.handle(
+    'dialog:showMessageBox',
+    async (
+      _event,
+      opts: {
+        type?: 'none' | 'info' | 'error' | 'question' | 'warning';
+        title?: string;
+        message: string;
+        detail?: string;
+        buttons?: string[];
+        defaultId?: number;
+        cancelId?: number;
+      },
+    ) => {
+      const win = getMainWindow();
+      return dialog.showMessageBox(win ?? undefined, {
+        type: opts.type ?? 'question',
+        title: opts.title ?? 'Confirm',
+        message: opts.message,
+        detail: opts.detail,
+        buttons: opts.buttons ?? ['Cancel', 'OK'],
+        defaultId: opts.defaultId ?? 1,
+        cancelId: opts.cancelId ?? 0,
+      });
+    },
+  );
 
   ipcMain.handle('cache:clear', async () => {
     clearAllCache();

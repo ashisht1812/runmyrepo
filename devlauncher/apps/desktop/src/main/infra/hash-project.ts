@@ -44,6 +44,7 @@ export function hashProject(folderPath: string): string {
 
 const CONFIG_FILES = [
   'package.json',
+  'pnpm-workspace.yaml',
   'pnpm-lock.yaml',
   'yarn.lock',
   'package-lock.json',

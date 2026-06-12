@@ -165,8 +165,12 @@ function pythonDepsSuggestRunnableApp(projectPath: string): boolean {
 
 function hasPythonAppEntryFile(projectPath: string): boolean {
   const rootNames = [
+    "autoapp.py",
     "app.py",
+    "demo_app.py",
+    "flasky.py",
     "main.py",
+    "hello.py",
     "wsgi.py",
     "asgi.py",
     "__main__.py",
@@ -174,6 +178,18 @@ function hasPythonAppEntryFile(projectPath: string): boolean {
     "server.py",
   ];
   if (rootNames.some((f) => fileExists(path.join(projectPath, f)))) return true;
+  try {
+    const entries = fs.readdirSync(projectPath);
+    if (
+      entries.some(
+        (e) => /^main_.+\.py$/i.test(e) || /^run_.+\.py$/i.test(e),
+      )
+    ) {
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
   const nested = [
     "src/main.py",
     "src/app.py",
@@ -621,7 +637,7 @@ export function classifyProject(projectPath: string): ProjectClassification {
         confidence: 0.9,
         reason: "Publishable package (name/version) with no start/dev script",
         suggestion:
-          "This is a package, not an app. Browse the source, or look for runnable examples.",
+          "RunMyRepo does not auto-run this project layout yet. Open the folder and follow the README build/run steps manually (or try an examples folder).",
         exampleDirs: getExamplesCandidateDirs(projectPath),
       };
     }
@@ -672,7 +688,7 @@ export function classifyProject(projectPath: string): ProjectClassification {
           return {
             type: "library",
             confidence: 0.82,
-            reason: `Python distribution "${pyDist}" matches web framework package name (likely framework source, not an app using it)`,
+            reason: `Python distribution "${pyDist}" matches a framework package name (likely framework source repo)`,
             exampleDirs: getExamplesCandidateDirs(projectPath),
           };
         }
@@ -693,7 +709,7 @@ export function classifyProject(projectPath: string): ProjectClassification {
       confidence: 0.8,
       reason: "Python project detected but no obvious app entry point",
       suggestion:
-        "This looks like a library. Look for an example app under `examples/` or check the README for runnable instructions.",
+        "RunMyRepo may not auto-run this project type yet. Check `examples/` or use the README commands manually from a terminal.",
       exampleDirs: getExamplesCandidateDirs(projectPath),
     };
   }
@@ -739,7 +755,8 @@ export function classifyProject(projectPath: string): ProjectClassification {
       type: "library",
       confidence: 0.7,
       reason: "Go module without root main.go or cmd/ main package",
-      suggestion: "This looks like a library. Try examples/ if present.",
+      suggestion:
+        "RunMyRepo may not auto-run this project type yet. Try `examples/` if present, or follow the README build/run steps manually.",
       exampleDirs: getExamplesCandidateDirs(projectPath),
     };
   }
@@ -789,8 +806,8 @@ export function classifyProject(projectPath: string): ProjectClassification {
         };
       }
       const suggestion = getExamplesCandidateDirs(projectPath).length
-        ? "This is a package, not an app. Check `examples/` for runnable projects."
-        : "This is a package, not an app. Check the README for runnable instructions or examples.";
+        ? "RunMyRepo does not auto-run this folder yet. Try `examples/` for runnable projects, or run README commands manually in a terminal."
+        : "RunMyRepo does not auto-run this folder yet. Follow the README build/run instructions manually in a terminal.";
       return {
         type: "library",
         confidence: 0.8,

@@ -2,6 +2,32 @@ import type { ReadmeInstructions } from "@devlauncher/shared";
 import { hasDevServerSignal, isReadmeRunCommand } from "@devlauncher/shared";
 import type { LaunchProfileInsert } from "./inventory-service.js";
 
+const NON_SHELL_README_TOKENS = new Set([
+  "from",
+  "import",
+  "def",
+  "class",
+  "return",
+  "const",
+  "let",
+  "var",
+  "function",
+  "public",
+  "private",
+  "protected",
+]);
+
+function hasShellControlSyntax(line: string): boolean {
+  return /[;|<>`]/.test(line) || /(?:^|\s)(?:&&|\|\||&)(?:\s|$)/.test(line) || /\$\(/.test(line);
+}
+
+function isSafeRelativeWorkingDirectory(dir: string): boolean {
+  const normalized = dir.replace(/\\/g, "/").trim();
+  if (!normalized || normalized === ".") return true;
+  if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) return false;
+  return !normalized.split("/").some((part) => part === "..");
+}
+
 export function parseReadmeShellCommand(raw: string): {
   command: string;
   args: string[];
@@ -10,6 +36,8 @@ export function parseReadmeShellCommand(raw: string): {
 } | null {
   let s = raw.trim();
   if (!s || !isReadmeRunCommand(s)) return null;
+  // Multiline README snippets are frequently source code blocks, not shell commands.
+  if (/[\r\n]/.test(s)) return null;
 
   const env: Record<string, string> = {};
   const envPair = /^([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s+/;
@@ -24,9 +52,11 @@ export function parseReadmeShellCommand(raw: string): {
   const cdAnd = /^cd\s+([^\s&]+?)\s*&&\s*(.+)$/i.exec(s);
   if (cdAnd) {
     workingDirectory = cdAnd[1]!.replace(/^["']|["']$/g, "");
+    if (!isSafeRelativeWorkingDirectory(workingDirectory)) return null;
     s = cdAnd[2]!.trim();
     if (!isReadmeRunCommand(s)) return null;
   }
+  if (hasShellControlSyntax(s)) return null;
 
   const parts = s.split(/\s+/).filter(Boolean);
   if (parts.length === 0) return null;
@@ -34,6 +64,7 @@ export function parseReadmeShellCommand(raw: string): {
   const command = parts[0]!;
   const args = parts.slice(1);
   if (command.toLowerCase() === "cd" && args.length === 0) return null;
+  if (NON_SHELL_README_TOKENS.has(command.toLowerCase())) return null;
 
   return { command, args, workingDirectory, env };
 }
@@ -43,10 +74,7 @@ function insertCommandKey(p: LaunchProfileInsert): string {
 }
 
 function insertCommandKeyCore(
-  p: Pick<
-    LaunchProfileInsert,
-    "command" | "args" | "workingDirectory" | "env"
-  >,
+  p: Pick<LaunchProfileInsert, "command" | "args" | "workingDirectory" | "env">,
 ): string {
   return `${(p.command ?? "").toLowerCase()}\0${(p.args ?? []).join("\0").toLowerCase()}\0${(p.workingDirectory ?? ".").toLowerCase()}\0${JSON.stringify(p.env ?? {})}`;
 }
@@ -57,6 +85,40 @@ function fullCommandLower(p: LaunchProfileInsert): string {
 
 function insertFullCommandLine(p: LaunchProfileInsert): string {
   return `${p.command ?? ""} ${(p.args ?? []).join(" ")}`.trim();
+}
+
+/** Prefer README lines that run a local dev server over Docker Compose or production `start`. */
+function scoreReadmeLaunchInsert(p: LaunchProfileInsert): number {
+  const line = insertFullCommandLine(p).toLowerCase();
+  let s = 0;
+  if (/\bdocker(?:\s+compose|\s+run)\b/.test(line)) s -= 120;
+  if (/\bcompose\s+up\b/.test(line)) s -= 100;
+  if (/\b(?:npm|pnpm|yarn|bun)\s+run\s+dev\b/.test(line)) s += 85;
+  if (/\b(?:npm|pnpm|yarn)\s+run\s+start\b/.test(line)) s += 12;
+  if (/\bmvnw|spring-boot:run|gradlew.*bootrun\b/.test(line)) s += 75;
+  if (
+    /\bnext\s+dev|vite|astro\s+dev|nuxt\s+dev|remix\s+dev|pnpm\s+dev|yarn\s+dev\b/.test(
+      line,
+    )
+  ) {
+    s += 70;
+  }
+  if (/\bdev\b/.test(line)) s += 22;
+  return s;
+}
+
+function pickBestReadmeWithDevSignal(
+  extras: LaunchProfileInsert[],
+): LaunchProfileInsert | undefined {
+  const candidates = extras.filter((ex) =>
+    hasDevServerSignal(insertFullCommandLine(ex)) &&
+    scoreReadmeLaunchInsert(ex) > 0,
+  );
+  if (candidates.length === 0) return undefined;
+  if (candidates.length === 1) return candidates[0];
+  return [...candidates].sort(
+    (a, b) => scoreReadmeLaunchInsert(b) - scoreReadmeLaunchInsert(a),
+  )[0];
 }
 
 function commandsEssentiallySame(a: string, b: string): boolean {
@@ -95,6 +157,7 @@ function buildReadmeInserts(
 
     const parsed = parseReadmeShellCommand(trimmed);
     if (!parsed) continue;
+    if (!hasDevServerSignal(trimmed)) continue;
 
     const insert: LaunchProfileInsert = {
       projectId,
@@ -147,18 +210,12 @@ export function mergeReadmeLaunchProfileInserts(
   if (extras.length > 0) {
     const defaultBase = baseProfiles.find((p) => p.isDefault);
     const defaultKey = defaultBase ? insertCommandKey(defaultBase) : null;
-    const withSignal = extras.find((ex) =>
-      hasDevServerSignal(insertFullCommandLine(ex)),
-    );
+    const withSignal = pickBestReadmeWithDevSignal(extras);
     if (withSignal) {
       const rest = extras
         .filter((x) => x !== withSignal)
         .map((p) => ({ ...p, isDefault: false }));
-      return [
-        ...clearDefaults,
-        { ...withSignal, isDefault: true },
-        ...rest,
-      ];
+      return [...clearDefaults, { ...withSignal, isDefault: true }, ...rest];
     }
     const restoredDefaults = clearDefaults.map((p) => ({
       ...p,

@@ -4,19 +4,39 @@
 
 const PREFIX = '[runmyrepo]';
 
+function writeSafely(
+  method: 'info' | 'warn' | 'error' | 'debug',
+  args: unknown[],
+): void {
+  try {
+    if (method === 'info') console.info(PREFIX, ...args);
+    else if (method === 'warn') console.warn(PREFIX, ...args);
+    else if (method === 'error') console.error(PREFIX, ...args);
+    else console.debug(PREFIX, ...args);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'EPIPE') return;
+    try {
+      console.error(PREFIX, 'logger failed', e);
+    } catch {
+      // Logging must never crash the app.
+    }
+  }
+}
+
 export const logger = {
   info(...args: unknown[]): void {
-    console.info(PREFIX, ...args);
+    writeSafely('info', args);
   },
   warn(...args: unknown[]): void {
-    console.warn(PREFIX, ...args);
+    writeSafely('warn', args);
   },
   error(...args: unknown[]): void {
-    console.error(PREFIX, ...args);
+    writeSafely('error', args);
   },
   debug(...args: unknown[]): void {
     if (process.env.DEBUG) {
-      console.debug(PREFIX, ...args);
+      writeSafely('debug', args);
     }
   },
 };

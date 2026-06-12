@@ -224,9 +224,20 @@ export async function runHealthFix(
       return { success: false, error: "Use folder picker in UI" };
     case "install_deps": {
       const sig = getFileSignature(project.path);
-      const pm = sig.hasPnpmLock ? "pnpm" : sig.hasYarnLock ? "yarn" : "npm";
+      const hasBunLock =
+        fs.existsSync(path.join(project.path, "bun.lock")) ||
+        fs.existsSync(path.join(project.path, "bun.lockb"));
+      const pm = hasBunLock
+        ? "bun"
+        : sig.hasPnpmLock
+          ? "pnpm"
+          : sig.hasYarnLock
+            ? "yarn"
+            : "npm";
       const cmd =
-        pm === "pnpm"
+        pm === "bun"
+          ? "bun install"
+          : pm === "pnpm"
           ? "pnpm install"
           : pm === "yarn"
             ? "yarn install"

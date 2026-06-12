@@ -7,7 +7,45 @@ import type { DetectorResult, FileSignature } from "@devlauncher/shared";
 import {
   analyzeReadmeNodeLibraryCrosscheck,
   detectors,
+  pythonScriptFallbackProfiles,
 } from "@devlauncher/detectors";
+import { classifyProject } from "./project-classifier.js";
+
+async function applyPythonScriptFallbackIfNeeded(
+  signature: FileSignature,
+  readFile: (relativePath: string) => Promise<string | null>,
+  result: DetectorResult,
+): Promise<DetectorResult> {
+  if ((result.suggestedLaunchProfiles?.length ?? 0) > 0) return result;
+
+  const hasPyRoot =
+    signature.hasPyprojectToml ||
+    signature.hasRequirementsTxt ||
+    signature.hasPipfile ||
+    signature.hasManagePy;
+
+  const eligibleType =
+    result.type === "unknown" ||
+    result.type === "python_web_app" ||
+    result.type === "python_web_ui";
+
+  if (!hasPyRoot || !eligibleType) return result;
+
+  const fallback = await pythonScriptFallbackProfiles(signature, readFile);
+  if (fallback.length === 0) return result;
+
+  return {
+    ...result,
+    suggestedLaunchProfiles: fallback,
+    type: result.type === "unknown" ? "python_web_app" : result.type,
+    language: result.language ?? "Python",
+    confidence: Math.max(result.confidence ?? 0, 0.55),
+    metadata: {
+      ...result.metadata,
+      pythonScriptFallback: true,
+    },
+  };
+}
 
 async function enrichNodeWebAppFromReadmeCrosscheck(
   result: DetectorResult,
@@ -131,6 +169,9 @@ function buildSignature(folderPath: string): FileSignature {
         e === "compose.yaml"
       ) {
         hasDockerCompose = true;
+        keyFiles.push(e);
+      } else if (/^main_.+\.py$/i.test(e) || /^run_.+\.py$/i.test(e)) {
+        // ViMax-style entrypoints: main_idea2video.py, run_server.py, etc.
         keyFiles.push(e);
       }
     }
@@ -312,11 +353,16 @@ export async function detect(
   for (const detector of detectors) {
     const result = await detector({ folderPath, signature, readFile });
     if (result) {
-      return enrichNodeWebAppFromReadmeCrosscheck(result, readFile);
+      const patched = await applyPythonScriptFallbackIfNeeded(
+        signature,
+        readFile,
+        result,
+      );
+      return enrichNodeWebAppFromReadmeCrosscheck(patched, readFile);
     }
   }
   if (hasStrongRootSignal(signature)) {
-    return {
+    const unknownResult: DetectorResult = {
       type: "unknown",
       framework: null,
       language: null,
@@ -324,6 +370,12 @@ export async function detect(
       suggestedLaunchProfiles: [],
       metadata: {},
     };
+    const patched = await applyPythonScriptFallbackIfNeeded(
+      signature,
+      readFile,
+      unknownResult,
+    );
+    return enrichNodeWebAppFromReadmeCrosscheck(patched, readFile);
   }
   return null;
 }
@@ -351,6 +403,28 @@ const NESTED_SCAN_SKIP = new Set([
 ]);
 
 const MAX_NEST_SCAN_DEPTH = 4;
+const NESTED_EXAMPLE_SEGMENTS = new Set([
+  "example",
+  "examples",
+  "sample",
+  "samples",
+  "demo",
+  "demos",
+  "benchmark",
+  "benchmarks",
+  "playground",
+  "playgrounds",
+  "fixture",
+  "fixtures",
+  "template",
+  "templates",
+  "docs",
+  "doc",
+  "website",
+  "site",
+  "test",
+  "tests",
+]);
 
 function scoreDetectorResult(result: DetectorResult): number {
   let score = (result.confidence ?? 0.5) * 40;
@@ -396,6 +470,71 @@ function pathDepthRelative(root: string, folder: string): number {
   return rel.split(path.sep).filter(Boolean).length;
 }
 
+function nestedPathPenalty(root: string, folder: string): number {
+  const rel = path.relative(path.normalize(root), path.normalize(folder));
+  if (!rel || rel === ".") return 0;
+  const segments = rel
+    .split(path.sep)
+    .filter(Boolean)
+    .map((seg) => seg.toLowerCase());
+  let penalty = 0;
+  for (const segment of segments) {
+    if (NESTED_EXAMPLE_SEGMENTS.has(segment)) penalty += 60;
+  }
+  return penalty;
+}
+
+function shouldPreferRepoRoot(
+  repoRoot: string,
+  candidatePath: string,
+): boolean {
+  if (path.normalize(candidatePath) === path.normalize(repoRoot)) return false;
+  const rootClassification = classifyProject(repoRoot);
+  if (rootClassification.type === "monorepo") return true;
+  if (rootClassification.type !== "library") return false;
+  return nestedPathPenalty(repoRoot, candidatePath) > 0;
+}
+
+function isRunnablePythonSurface(result: DetectorResult | null): boolean {
+  if (!result) return false;
+  if (
+    result.type !== "python_web_app" &&
+    result.type !== "python_web_ui"
+  ) {
+    return false;
+  }
+  return (result.suggestedLaunchProfiles ?? []).some(
+    (profile) =>
+      (profile.expectedPorts?.length ?? 0) > 0 ||
+      (profile.expectedUrls?.length ?? 0) > 0,
+  );
+}
+
+function isNestedNodeImplementation(
+  result: DetectorResult | null,
+  repoRoot: string,
+  candidatePath: string,
+): boolean {
+  if (!result || result.type !== "node_web_app") return false;
+  if (path.normalize(candidatePath) === path.normalize(repoRoot)) return false;
+  const rel = path
+    .relative(path.normalize(repoRoot), path.normalize(candidatePath))
+    .split(path.sep)
+    .map((segment) => segment.toLowerCase());
+  return rel.some((segment) =>
+    [
+      "frontend",
+      "client",
+      "web",
+      "ui",
+      "component",
+      "components",
+      "static",
+      "assets",
+    ].includes(segment),
+  );
+}
+
 function collectNestedStrongRoots(repoRoot: string): string[] {
   const roots = new Set<string>();
   const normRoot = path.normalize(repoRoot).replace(/[/\\]+$/, "");
@@ -434,7 +573,8 @@ function collectNestedStrongRoots(repoRoot: string): string[] {
 export type ResolvedDetection = { projectPath: string; result: DetectorResult };
 
 /**
- * After clone, pick the best runnable folder: optional GitHub tree subdirectory first,
+ * After clone, pick the best runnable folder: optional GitHub tree subdirectory first
+ * (when that path detects as a project, use it — do not lose to the monorepo root score),
  * then highest-scoring strong-root candidate under the repo (monorepos).
  */
 export async function resolveBestDetectionTarget(
@@ -444,16 +584,20 @@ export async function resolveBestDetectionTarget(
   const rootNorm = path.normalize(repoRoot).replace(/[/\\]+$/, "");
   if (!fs.existsSync(rootNorm)) return null;
 
-  const tryPaths: string[] = [];
   const preferred = options?.preferredSubdirectory?.trim();
   if (preferred) {
     const sub = path.normalize(preferred).replace(/^[/\\]+/, "");
     const joined = path.join(rootNorm, sub);
     if (fs.existsSync(joined) && fs.statSync(joined).isDirectory()) {
-      tryPaths.push(path.normalize(joined));
+      const normalizedJoined = path.normalize(joined);
+      const preferredDetect = await detect(normalizedJoined);
+      if (preferredDetect) {
+        return { projectPath: normalizedJoined, result: preferredDetect };
+      }
     }
   }
 
+  const tryPaths: string[] = [rootNorm];
   const nested = collectNestedStrongRoots(rootNorm);
   for (const p of nested) {
     if (!tryPaths.includes(p)) tryPaths.push(p);
@@ -467,9 +611,31 @@ export async function resolveBestDetectionTarget(
     if (!res) continue;
     let score = scoreDetectorResult(res);
     score -= pathDepthRelative(rootNorm, folderPath) * 2;
+    score -= nestedPathPenalty(rootNorm, folderPath);
     if (score > bestScore) {
       bestScore = score;
       best = { projectPath: folderPath, result: res };
+    }
+  }
+
+  if (
+    best &&
+    path.normalize(best.projectPath) !== rootNorm &&
+    shouldPreferRepoRoot(rootNorm, best.projectPath)
+  ) {
+    const rootResult = await detect(rootNorm);
+    if (rootResult) {
+      return { projectPath: rootNorm, result: rootResult };
+    }
+  }
+
+  if (best && path.normalize(best.projectPath) !== rootNorm) {
+    const rootResult = await detect(rootNorm);
+    if (
+      isRunnablePythonSurface(rootResult) &&
+      isNestedNodeImplementation(best.result, rootNorm, best.projectPath)
+    ) {
+      return { projectPath: rootNorm, result: rootResult };
     }
   }
 

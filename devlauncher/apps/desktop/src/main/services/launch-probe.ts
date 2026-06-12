@@ -46,6 +46,40 @@ export const FRAMEWORK_PROBE_OVERRIDES: Record<
     ],
     maxWait: 240_000,
   },
+  /** Astro dev can sit on cold compile past the default 60s cap. */
+  astro: {
+    httpTimeout: 10000,
+    probeSchedule: [
+      5000, 10000, 20000, 35000, 50000, 60000, 90000, 120000, 150000, 180000,
+    ],
+    maxWait: 180_000,
+  },
+  /** Remix/Vite dev server first compile. */
+  remix: {
+    httpTimeout: 10000,
+    probeSchedule: [
+      5000, 10000, 20000, 35000, 50000, 60000, 75000, 90000, 120000, 150000,
+      180000,
+    ],
+    maxWait: 180_000,
+  },
+  /** SvelteKit/Vite cold start. */
+  svelte: {
+    httpTimeout: 10000,
+    probeSchedule: [
+      5000, 10000, 20000, 35000, 50000, 60000, 90000, 120000, 150000, 180000,
+    ],
+    maxWait: 180_000,
+  },
+  /** Spring Boot + Docker Compose (e.g. Petclinic) can exceed 60s before the JVM answers. */
+  spring: {
+    httpTimeout: 10000,
+    probeSchedule: [
+      10000, 20000, 35000, 50000, 70000, 90000, 120000, 150000, 180000, 210000,
+      240000,
+    ],
+    maxWait: 300_000,
+  },
   ghost: {
     probeSchedule: [10000, 20000, 30000, 45000, 60000],
     probePath: "/ghost/",
@@ -55,9 +89,12 @@ export const FRAMEWORK_PROBE_OVERRIDES: Record<
     acceptableStatuses: [200, 301, 302],
   },
   fastapi: {
-    probeSchedule: [2000, 4000, 7000, 12000, 20000, 35000],
-    probePath: "/docs",
-    acceptableStatuses: [200, 301, 302],
+    probeSchedule: [
+      2000, 4000, 7000, 12000, 20000, 35000, 50000, 70000, 90000, 120000,
+    ],
+    probePath: "/",
+    acceptableStatuses: [200, 301, 302, 307, 308, 401, 403, 404],
+    maxWait: 120_000,
   },
   flask: {
     probeSchedule: [2000, 4000, 7000, 12000, 20000],
@@ -114,10 +151,14 @@ export async function progressiveProbe(
   statusCode?: number;
   respondedAt?: number;
   attempts: number;
+  /** Server kept answering 5xx (e.g. Next compile error) — do not wait for full probe window */
+  persistent5xx?: boolean;
 }> {
   const startTime = options?.startAt ?? Date.now();
   const maxWaitMs = options?.maxWaitMs ?? config.maxWait;
   let attempts = 0;
+  let consecutive5xx = 0;
+  let last5xx: number | undefined;
 
   for (const probeAt of config.probeSchedule) {
     const elapsed = Date.now() - startTime;
@@ -149,9 +190,24 @@ export async function progressiveProbe(
           attempts,
         };
       }
+      if (res.status >= 500 && res.status < 600) {
+        last5xx = res.status;
+        consecutive5xx++;
+        if (consecutive5xx >= 2) {
+          return {
+            success: false,
+            attempts,
+            statusCode: last5xx,
+            persistent5xx: true,
+          };
+        }
+      } else {
+        consecutive5xx = 0;
+      }
     } catch (e: unknown) {
       // Expected while booting: ECONNREFUSED, timeouts
       void e;
+      consecutive5xx = 0;
     }
   }
   return { success: false, attempts };
@@ -168,11 +224,13 @@ export async function progressiveProbePorts(
   respondedAt?: number;
   attempts: number;
   port?: number;
+  persistent5xx?: boolean;
 }> {
   const startTime = options?.startAt ?? Date.now();
   const maxWaitMs = options?.maxWaitMs ?? config.maxWait;
   const httpTimeoutMs = options?.httpTimeoutMs ?? config.httpTimeout;
   let attempts = 0;
+  let consecutive5xxTicks = 0;
 
   for (const probeAt of config.probeSchedule) {
     const elapsed = Date.now() - startTime;
@@ -181,6 +239,9 @@ export async function progressiveProbePorts(
     if (probeAt > elapsed)
       await new Promise((r) => setTimeout(r, probeAt - elapsed));
     if (child.exitCode != null) return { success: false, attempts };
+
+    let saw5xxPort: number | undefined;
+    let last5xxStatus: number | undefined;
 
     // Try all candidate ports at this probe time.
     for (const port of ports) {
@@ -202,9 +263,28 @@ export async function progressiveProbePorts(
             attempts,
           };
         }
+        if (res.status >= 500 && res.status < 600) {
+          saw5xxPort = port;
+          last5xxStatus = res.status;
+        }
       } catch {
         // Expected while booting.
       }
+    }
+
+    if (saw5xxPort != null) {
+      consecutive5xxTicks++;
+      if (consecutive5xxTicks >= 2) {
+        return {
+          success: false,
+          attempts,
+          port: saw5xxPort,
+          statusCode: last5xxStatus,
+          persistent5xx: true,
+        };
+      }
+    } else {
+      consecutive5xxTicks = 0;
     }
   }
 

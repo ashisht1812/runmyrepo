@@ -9,6 +9,10 @@ import {
   fetchDirectoryListing,
   fetchFileContent,
 } from './github-api-service.js';
+import {
+  collectPipPackageNamesFromFileContents,
+  paidServiceHintsFromPipPackages,
+} from './setup-services-detection.js';
 
 const NODE_FRAMEWORKS: Record<string, string> = {
   react: 'React',
@@ -77,7 +81,6 @@ function countEnvVarsAndDetectServices(content: string): { count: number; paidSe
     const key = trimmed.slice(0, eq).trim();
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
     count += 1;
-    const value = trimmed.slice(eq + 1).trim();
     const keyUpper = key.toUpperCase();
     for (const entry of SERVICES_DICTIONARY) {
       if (seenIds.has(entry.id)) continue;
@@ -111,11 +114,20 @@ export async function buildClonePreview(
   const basePath = normalizeRepoPath(subdirectory);
   const rel = (name: string) => (basePath ? `${basePath}/${name}` : name);
 
-  const [fileList, packageJsonContent, envExampleContent, requirementsContent] = await Promise.all([
+  const [
+    fileList,
+    packageJsonContent,
+    envExampleContent,
+    requirementsContent,
+    pyprojectContent,
+    uvLockContent,
+  ] = await Promise.all([
     fetchDirectoryListing(owner, repo, basePath, ref),
     fetchFileContent(owner, repo, rel('package.json'), ref).catch(() => null),
     fetchFileContent(owner, repo, rel('.env.example'), ref).catch(() => null),
     fetchFileContent(owner, repo, rel('requirements.txt'), ref).catch(() => null),
+    fetchFileContent(owner, repo, rel('pyproject.toml'), ref).catch(() => null),
+    fetchFileContent(owner, repo, rel('uv.lock'), ref).catch(() => null),
   ]);
 
   const hasPackageJson = fileList.includes('package.json');
@@ -155,6 +167,14 @@ export async function buildClonePreview(
     envVarCount = envResult.count;
     paidServices.push(...envResult.paidServices);
   }
+  const pipNames = collectPipPackageNamesFromFileContents({
+    requirementsTxt: requirementsContent,
+    pyprojectToml: pyprojectContent,
+    uvLock: uvLockContent,
+  });
+  for (const s of paidServiceHintsFromPipPackages(pipNames)) {
+    if (!paidServices.some((p) => p.name === s.name)) paidServices.push(s);
+  }
 
   const costTier =
     paidServices.some((s) => s.freeTierDescription === null)
@@ -182,7 +202,7 @@ export async function buildClonePreview(
     detectedStack,
     detectedFrameworks,
     prerequisites,
-    hasEnvExample: !!envExampleContent,
+    hasEnvExample: hasEnvExample,
     envVarCount,
     estimatedSetupComplexity,
     costTier,

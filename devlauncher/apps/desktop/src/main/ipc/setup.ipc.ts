@@ -16,14 +16,18 @@ import {
   persistSetupPlanResult,
   getProjectIdsNeedingSetup,
   getInstallInProgressProjectIds,
+  resetProjectSetupState,
+  setInstallInProgress,
 } from "../services/setup-state-service.js";
 import {
   runAutomatedStep,
   runPrerequisiteInstall,
   cancelSetupStep,
+  cancelAllSetupStepsForProject,
 } from "../services/setup-run-service.js";
 import { getProject } from "../services/inventory-service.js";
 import { invalidateByKey } from "../services/cache-service.js";
+import { getMainWindow } from "../window.js";
 
 export function registerSetupIpc(): void {
   ipcMain.handle("setup:getPlan", async (_event, projectId: string) => {
@@ -114,6 +118,37 @@ export function registerSetupIpc(): void {
       return plan;
     },
   );
+
+  /** Drop cached setup plan and re-run full analysis (fresh prereq probes, dep statuses). */
+  ipcMain.handle("setup:reanalyzeProject", async (_event, projectId: string) => {
+    invalidateByKey(`setup:${projectId}`);
+    invalidateVersionCache();
+    const plan = await analyzeSetup(projectId);
+    if (plan)
+      persistSetupPlanResult(projectId, planHasFailingRequiredSteps(plan));
+    return plan;
+  });
+
+  /**
+   * Clear persisted setup state, cancel in-flight install steps, and re-analyze.
+   * Lets the user retry full setup on the same catalog entry without re-importing the repo URL.
+   */
+  ipcMain.handle("setup:resetProjectSetup", async (_event, projectId: string) => {
+    cancelAllSetupStepsForProject(projectId);
+    setInstallInProgress(projectId, false);
+    resetProjectSetupState(projectId);
+    invalidateByKey(`setup:${projectId}`);
+    invalidateByKey(`health:${projectId}`);
+    invalidateVersionCache();
+    const plan = await analyzeSetup(projectId);
+    if (plan)
+      persistSetupPlanResult(projectId, planHasFailingRequiredSteps(plan));
+    const win = getMainWindow();
+    if (win && !win.isDestroyed()) {
+      win.webContents.send("setup:needsSetupUpdated");
+    }
+    return plan;
+  });
 
   ipcMain.handle(
     "setup:updateEnvVar",

@@ -6,10 +6,15 @@ import {
   updateLaunchProfileCommand,
   updateProjectUserFields,
   recordProjectOpened,
+  getProjectSourceUrlInfo,
 } from '../services/inventory-service.js';
+import { healEmptyLaunchProfiles } from '../services/heal-launch-profiles.js';
 import type { ListProjectsOptions } from '../services/inventory-service.js';
 import type { Project } from '@devlauncher/shared';
 import { getProjectSummary } from '../services/readme-summary-service.js';
+
+/** One heal attempt per project per app session when the DB has zero profiles. */
+const launchProfileHealAttempted = new Set<string>();
 
 export function registerInventoryIpc(): void {
   ipcMain.handle('inventory:list', async (_event, options?: ListProjectsOptions) => {
@@ -21,7 +26,16 @@ export function registerInventoryIpc(): void {
   });
 
   ipcMain.handle('inventory:launchProfiles', async (_event, projectId: string) => {
-    return listLaunchProfiles(projectId);
+    let profiles = listLaunchProfiles(projectId);
+    if (
+      profiles.length === 0 &&
+      !launchProfileHealAttempted.has(projectId)
+    ) {
+      launchProfileHealAttempted.add(projectId);
+      await healEmptyLaunchProfiles(projectId);
+      profiles = listLaunchProfiles(projectId);
+    }
+    return profiles;
   });
 
   ipcMain.handle(
@@ -51,5 +65,9 @@ export function registerInventoryIpc(): void {
     const project = await getProject(projectId);
     if (!project?.path) return { title: null, description: null };
     return getProjectSummary(project.path);
+  });
+
+  ipcMain.handle('inventory:getSourceUrl', async (_event, projectId: string) => {
+    return getProjectSourceUrlInfo(projectId);
   });
 }

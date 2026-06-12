@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SetupPlan, ServiceRequirement, EnvConfigStep, EnvVarInfo } from '@devlauncher/shared';
+import type { SetupPlan, ServiceRequirement, EnvConfigStep } from '@devlauncher/shared';
 import { SERVICES_DICTIONARY } from '@devlauncher/shared';
 
 type DetectedFrom = 'env' | 'dependency' | 'docker';
@@ -83,30 +83,122 @@ function pass2Npm(projectPath: string): DetectedService[] {
   return out;
 }
 
-function pass3Pip(projectPath: string): DetectedService[] {
-  const out: DetectedService[] = [];
-  const reqPath = path.join(projectPath, 'requirements.txt');
-  let packages: string[] = [];
-  if (fs.existsSync(reqPath)) {
-    const content = fs.readFileSync(reqPath, 'utf-8');
-    packages = content
-      .split(/\n/)
-      .map((l) => l.replace(/#.*$/, '').trim().split(/[>=<]/)[0])
-      .filter(Boolean);
+/**
+ * Used for local setup plans and GitHub clone preview: derive pip names from
+ * requirements / pyproject / uv.lock text (no filesystem).
+ */
+export function collectPipPackageNamesFromFileContents(sources: {
+  requirementsTxt?: string | null;
+  pyprojectToml?: string | null;
+  uvLock?: string | null;
+}): string[] {
+  const names: string[] = [];
+  if (sources.requirementsTxt) {
+    names.push(
+      ...sources.requirementsTxt
+        .split(/\n/)
+        .map((l) => l.replace(/#.*$/, '').trim().split(/[>=<]/)[0])
+        .filter(Boolean),
+    );
   }
-  const pyPath = path.join(projectPath, 'pyproject.toml');
-  if (fs.existsSync(pyPath)) {
+  if (sources.pyprojectToml) {
     try {
-      const content = fs.readFileSync(pyPath, 'utf-8');
-      const depMatch = content.match(/dependencies\s*=\s*\[([\s\S]*?)\]/);
+      const pyContent = sources.pyprojectToml;
+      const depMatch = pyContent.match(/dependencies\s*=\s*\[([\s\S]*?)\]/);
       if (depMatch) {
-        const deps = depMatch[1].match(/["']([^"']+)["']/g)?.map((s) => s.slice(1, -1).split(/[>=<]/)[0]) ?? [];
-        packages.push(...deps);
+        const deps =
+          depMatch[1].match(/["']([^"']+)["']/g)?.map((s) => s.slice(1, -1).split(/[>=<]/)[0]) ?? [];
+        names.push(...deps);
+      }
+      const lower = pyContent.toLowerCase();
+      for (const entry of SERVICES_DICTIONARY) {
+        for (const p of entry.pipPackages) {
+          const pl = p.toLowerCase();
+          if (
+            lower.includes(`"${pl}"`) ||
+            lower.includes(`'${pl}'`) ||
+            lower.includes(`"${pl}[`) ||
+            lower.includes(`'${pl}[`)
+          ) {
+            names.push(p);
+          }
+        }
       }
     } catch {
-      // ignore
+      /* ignore */
     }
   }
+  if (sources.uvLock) {
+    try {
+      for (const m of sources.uvLock.matchAll(/^name = "([^"]+)"$/gm)) {
+        names.push(m[1]);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return [...new Set(names.map((n) => n.trim()).filter(Boolean))];
+}
+
+function collectPipPackageNames(projectPath: string): string[] {
+  const reqPath = path.join(projectPath, 'requirements.txt');
+  const pyPath = path.join(projectPath, 'pyproject.toml');
+  const lockPath = path.join(projectPath, 'uv.lock');
+  let requirementsTxt: string | null = null;
+  let pyprojectToml: string | null = null;
+  let uvLock: string | null = null;
+  if (fs.existsSync(reqPath)) {
+    try {
+      requirementsTxt = fs.readFileSync(reqPath, 'utf-8');
+    } catch {
+      /* ignore */
+    }
+  }
+  if (fs.existsSync(pyPath)) {
+    try {
+      pyprojectToml = fs.readFileSync(pyPath, 'utf-8');
+    } catch {
+      /* ignore */
+    }
+  }
+  if (fs.existsSync(lockPath)) {
+    try {
+      uvLock = fs.readFileSync(lockPath, 'utf-8');
+    } catch {
+      /* ignore */
+    }
+  }
+  return collectPipPackageNamesFromFileContents({
+    requirementsTxt,
+    pyprojectToml,
+    uvLock,
+  });
+}
+
+/** Clone preview: map pip deps to user-facing service names (OpenAI, etc.). */
+export function paidServiceHintsFromPipPackages(
+  packages: string[],
+): { name: string; freeTierDescription: string | null }[] {
+  const seen = new Set<string>();
+  const out: { name: string; freeTierDescription: string | null }[] = [];
+  for (const entry of SERVICES_DICTIONARY) {
+    for (const p of entry.pipPackages) {
+      if (!packages.some((i) => i.toLowerCase() === p.toLowerCase())) continue;
+      if (seen.has(entry.id)) break;
+      seen.add(entry.id);
+      out.push({
+        name: entry.name,
+        freeTierDescription: entry.freeTierDescription,
+      });
+      break;
+    }
+  }
+  return out;
+}
+
+function pass3Pip(projectPath: string): DetectedService[] {
+  const out: DetectedService[] = [];
+  const packages = collectPipPackageNames(projectPath);
   for (const entry of SERVICES_DICTIONARY) {
     for (const p of entry.pipPackages) {
       if (!packages.some((installed) => installed.toLowerCase() === p.toLowerCase())) continue;

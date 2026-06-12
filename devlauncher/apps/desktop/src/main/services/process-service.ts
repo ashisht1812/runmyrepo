@@ -3,14 +3,45 @@
  */
 
 import fs from "node:fs";
-import { spawn, exec, execSync, type ChildProcess } from "node:child_process";
+import {
+  spawn,
+  exec,
+  execFile,
+  execSync,
+  type ChildProcess,
+} from "node:child_process";
 import { promisify } from "node:util";
 import net from "node:net";
 import path from "node:path";
 
 const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+/** Returns true once `port` can be bound on 127.0.0.1 (or timeout). */
+async function waitUntilPortFree(
+  port: number,
+  timeoutMs: number,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const busy = await new Promise<boolean>((resolve) => {
+      const s = net.createServer();
+      s.once("error", () => resolve(true));
+      s.once("listening", () => {
+        s.close(() => resolve(false));
+      });
+      s.listen(port, "127.0.0.1");
+    });
+    if (!busy) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
+}
 import { getProject } from "./inventory-service.js";
-import { analyzeSetup } from "./setup-analysis-service.js";
+import {
+  analyzeSetup,
+  augmentPathWithWinLoginPath,
+} from "./setup-analysis-service.js";
 import { listLaunchProfiles } from "./inventory-service.js";
 import type { LaunchProfile, RunningInstance } from "@devlauncher/shared";
 import {
@@ -20,7 +51,12 @@ import {
 } from "@devlauncher/shared";
 import { Notification, app } from "electron";
 import { getMainWindow } from "../window.js";
+import { HOST_APP_RENDERER_DEV_PORT } from "../host-app-ports.js";
 import { logger } from "../infra/logger.js";
+import {
+  rewriteWin32UvIfNeeded,
+  rewriteWin32UvModuleSpawnArgs,
+} from "../infra/resolve-uv-win32.js";
 import { appendLog, clearLog, logService } from "./log-service.js";
 import { upsertSession } from "./session-service.js";
 import { detectPortFromProcessOutput, DEFAULT_PORTS } from "./port-detector.js";
@@ -79,6 +115,7 @@ function toFriendlyLaunchError(err: NodeJS.ErrnoException): string {
 
 const RUNNING = new Map<string, RunningInstance>();
 const PROCESSES = new Map<string, ChildProcess>();
+const PROCESS_CREATION_TIMES = new Map<number, string>();
 const PID_FILE = path.join(app.getPath("userData"), "running-pids.json");
 
 function instanceId(): string {
@@ -130,6 +167,16 @@ const MAX_ASSIGNABLE_PORT = 64999;
 /** After EADDRINUSE / port-unavailable logs, restart with a new assigned PORT (and expanded portsToAvoid). */
 const MAX_PORT_BIND_RETRIES = 10;
 
+/** Set by `tests/validation/runner.ts` so parallel matrix workers do not race on the same `findAvailablePort` scan. */
+function parseValidationMatrixHttpPort(): number | null {
+  const raw = process.env.RUNMYREPO_VALIDATION_HTTP_PORT?.trim();
+  if (!raw) return null;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n)) return null;
+  if (n < MIN_ASSIGNABLE_PORT || n > MAX_ASSIGNABLE_PORT) return null;
+  return n;
+}
+
 /**
  * First free TCP port in [MIN_ASSIGNABLE_PORT, MAX_ASSIGNABLE_PORT].
  * Skips ports reserved for other RunMyRepo instances, ports in `extraSkip`, and ports already in use.
@@ -177,6 +224,84 @@ export async function getPidUsingPort(port: number): Promise<number | null> {
   }
 }
 
+function getPidUsingPortSync(port: number): number | null {
+  if (process.platform !== "win32") return null;
+  try {
+    const stdout = execSync(`netstat -ano | findstr ":${port}"`, {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 3000,
+    });
+    const line = stdout
+      .split("\n")
+      .find(
+        (l) => l.includes("LISTENING") && new RegExp(`:${port}\\s`).test(l),
+      );
+    if (!line) return null;
+    const parts = line.trim().split(/\s+/);
+    const pid = parseInt(parts[parts.length - 1]!, 10);
+    return Number.isNaN(pid) || pid <= 0 ? null : pid;
+  } catch {
+    return null;
+  }
+}
+
+function getWindowsProcessCreationTimeSync(pid: number): string | null {
+  if (process.platform !== "win32" || pid <= 0) return null;
+  try {
+    const command = [
+      "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = ",
+      String(pid),
+      "';",
+      "if ($p -and $p.CreationDate) { $p.CreationDate.ToUniversalTime().ToString('o') }",
+    ].join("");
+    const stdout = execSync(`powershell.exe -NoProfile -Command "${command}"`, {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 3000,
+    });
+    const value = stdout.trim();
+    return value.length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getWindowsProcessCreationTime(pid: number): Promise<string | null> {
+  if (process.platform !== "win32" || pid <= 0) return null;
+  try {
+    const command = [
+      "$p = Get-CimInstance Win32_Process -Filter 'ProcessId = ",
+      String(pid),
+      "';",
+      "if ($p -and $p.CreationDate) { $p.CreationDate.ToUniversalTime().ToString('o') }",
+    ].join("");
+    const { stdout } = await execFileAsync(
+      "powershell.exe",
+      ["-NoProfile", "-Command", command],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 3000,
+      },
+    );
+    const value = stdout.trim();
+    return value.length > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function captureProcessCreationTime(instanceId: string, pid: number): void {
+  void getWindowsProcessCreationTime(pid).then((creationTime) => {
+    const inst = RUNNING.get(instanceId);
+    if (!creationTime || !inst || inst.pid !== pid) return;
+    if (inst.status !== "starting" && inst.status !== "running") return;
+    PROCESS_CREATION_TIMES.set(pid, creationTime);
+    savePids();
+  });
+}
+
 /** Kill process by PID (Windows: taskkill /F /PID). */
 export async function killProcess(pid: number): Promise<void> {
   if (process.platform !== "win32") return;
@@ -194,6 +319,21 @@ function notifyRunningState(): void {
   if (win && !win.isDestroyed()) {
     win.webContents.send("launch:state", list);
   }
+}
+
+/** HTTP probe saw repeated 5xx while the process stayed up — stop "starting" spinner without waiting for full probe window. */
+function applyRunningDespitePersistent5xx(
+  inst: RunningInstance,
+  port: number,
+  statusCode: number | undefined,
+  projectId: string,
+): void {
+  inst.status = "running";
+  inst.lastError = `HTTP ${String(statusCode ?? "5xx")}: server is up but the page errors (often a compile failure). Check Logs or open the app URL.`;
+  inst.readyUrls = [`http://localhost:${port}`];
+  inst.detectedPorts = [port];
+  upsertSession({ projectId, lastPort: port });
+  notifyRunningState();
 }
 
 function sendLaunchProcessExited(payload: {
@@ -233,6 +373,15 @@ function finalizeFailedExit(params: {
   lastErrorFallback: string;
 }): void {
   const rootCause = detectRootCause(params.tail);
+  logger.info(
+    "[LAUNCH-EXIT] project=%s instance=%s code=%s rootCause=%s tailBytes=%s tailPreview=%s",
+    params.projectId,
+    params.instanceId,
+    params.code,
+    rootCause ? `${rootCause.category}:${rootCause.service ?? "-"}` : "none",
+    params.tail.length,
+    JSON.stringify(params.tail.slice(-240)),
+  );
   const truncated =
     params.tail.length > SESSION_ERROR_LOG_MAX_CHARS
       ? params.tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
@@ -298,6 +447,7 @@ function savePids(): void {
       .map((i) => ({
         pid: i.pid,
         port: i.detectedPorts[0] ?? null,
+        creationTime: PROCESS_CREATION_TIMES.get(i.pid) ?? null,
         projectId: i.projectId,
       }));
     fs.writeFileSync(PID_FILE, JSON.stringify(pids), "utf-8");
@@ -310,13 +460,31 @@ export function cleanOrphans(): void {
   if (!fs.existsSync(PID_FILE)) return;
   try {
     const raw = fs.readFileSync(PID_FILE, "utf-8");
-    const pids = JSON.parse(raw) as Array<{ pid?: number }>;
+    const pids = JSON.parse(raw) as Array<{
+      pid?: number;
+      port?: number | null;
+      creationTime?: string | null;
+    }>;
     for (const item of pids) {
       const pid = item?.pid;
       if (!pid || pid <= 0) continue;
+      const port = item?.port;
       try {
         process.kill(pid, 0);
         if (process.platform === "win32") {
+          const ownsRecordedPort = Boolean(port && getPidUsingPortSync(port) === pid);
+          const creationTimeMatches = Boolean(
+            item.creationTime &&
+              getWindowsProcessCreationTimeSync(pid) === item.creationTime,
+          );
+          if (!ownsRecordedPort && !creationTimeMatches) {
+            logger.warn("Skipping stale orphan PID; process identity no longer matches", {
+              pid,
+              port,
+              hasCreationTime: Boolean(item.creationTime),
+            });
+            continue;
+          }
           execSync(`taskkill /T /F /PID ${pid}`, {
             windowsHide: true,
             timeout: 5000,
@@ -336,8 +504,36 @@ export function cleanOrphans(): void {
 }
 
 /**
+ * Prefer a project's Java build-tool wrapper (mvnw / gradlew) over a globally-installed
+ * `mvn`/`gradle`. The wrapper bootstraps its own toolchain, so a user without a global Maven
+ * (or the wrong version) can still launch. Returns the absolute wrapper path, or null when no
+ * wrapper exists in `cwd` (caller then falls back to the original command).
+ *
+ * Covers README-derived profiles that hardcode `mvn spring-boot:run`; the detector already
+ * prefers the wrapper itself, but README extraction does not.
+ */
+function resolveJavaWrapperCommand(cmdRaw: string, cwd: string): string | null {
+  const base = path
+    .basename(cmdRaw)
+    .replace(/^\.[\\/]/, "")
+    .replace(/\.(cmd|bat)$/i, "")
+    .toLowerCase();
+  const isWin = process.platform === "win32";
+  if (base === "mvn" || base === "mvnw") {
+    const wrapper = path.join(cwd, isWin ? "mvnw.cmd" : "mvnw");
+    return fs.existsSync(wrapper) ? wrapper : null;
+  }
+  if (base === "gradle" || base === "gradlew") {
+    const wrapper = path.join(cwd, isWin ? "gradlew.bat" : "gradlew");
+    return fs.existsSync(wrapper) ? wrapper : null;
+  }
+  return null;
+}
+
+/**
  * Resolve the executable for spawn().
  * For npm/pnpm/yarn, prefer the lockfile’s package manager and a project-local binary.
+ * For mvn/gradle, prefer the project's mvnw/gradlew wrapper when present.
  * For anything else (python, dotnet, go, …), return the profile command unchanged — never substitute npm.
  */
 function resolveCommand(profile: LaunchProfile, cwd: string): string {
@@ -345,7 +541,7 @@ function resolveCommand(profile: LaunchProfile, cwd: string): string {
   const cmd = cmdRaw.toLowerCase();
 
   if (!["pnpm", "npm", "yarn", "npx"].includes(cmd)) {
-    return cmdRaw;
+    return resolveJavaWrapperCommand(cmdRaw, cwd) ?? cmdRaw;
   }
 
   let name = cmdRaw;
@@ -371,6 +567,35 @@ function resolveCommand(profile: LaunchProfile, cwd: string): string {
     if (fs.existsSync(local)) return local;
   }
   return name;
+}
+
+function projectDeclaresOwnPackageManager(projectRoot: string): boolean {
+  try {
+    const raw = fs.readFileSync(path.join(projectRoot, "package.json"), "utf8");
+    const parsed = JSON.parse(raw) as { packageManager?: unknown };
+    return (
+      typeof parsed.packageManager === "string" &&
+      parsed.packageManager.trim().length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function getDeclaredPackageManagerVersion(
+  projectRoot: string,
+  pm: "pnpm" | "yarn",
+): string {
+  try {
+    const raw = fs.readFileSync(path.join(projectRoot, "package.json"), "utf8");
+    const parsed = JSON.parse(raw) as { packageManager?: unknown };
+    const value =
+      typeof parsed.packageManager === "string" ? parsed.packageManager : "";
+    const match = new RegExp(`^${pm}@([^+\\s]+)`, "i").exec(value.trim());
+    return match?.[1] && /^[\w.-]+$/.test(match[1]) ? match[1] : "latest";
+  } catch {
+    return "latest";
+  }
 }
 
 function upsertFlag(args: string[], flag: string, value: string): string[] {
@@ -418,6 +643,15 @@ function applyPythonPortArgs(args: string[], port: number): string[] {
 
   // Uvicorn: python -m uvicorn ... --port N
   if (args.includes("uvicorn")) {
+    let out = args;
+    out = upsertFlag(out, "--port", String(port));
+    out = upsertFlag(out, "--host", "127.0.0.1");
+    return out;
+  }
+
+  // Flask CLI: python -m flask ... run --host ... --port ...
+  const flaskRunIdx = args.findIndex((a) => a === "run");
+  if (args.includes("flask") && flaskRunIdx >= 0) {
     let out = args;
     out = upsertFlag(out, "--port", String(port));
     out = upsertFlag(out, "--host", "127.0.0.1");
@@ -494,6 +728,83 @@ function ensureWindowsSpawnEnv(env: NodeJS.ProcessEnv): void {
   }
 }
 
+/**
+ * On Windows, `python` is often missing from PATH while the `py` launcher works, or only a
+ * WindowsApps store shim exists. Resolve a real interpreter before spawn.
+ */
+function rewriteWin32SystemPythonIfNeeded(
+  command: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): { command: string; args: string[] } {
+  if (process.platform !== "win32") return { command, args };
+  const base = path
+    .basename(command)
+    .replace(/\.(exe|cmd)$/i, "")
+    .toLowerCase();
+  if (!["python", "python3"].includes(base)) return { command, args };
+
+  const merged: NodeJS.ProcessEnv = { ...process.env, ...env };
+  if (
+    args.length >= 2 &&
+    args[0] === "-m" &&
+    args[1].toLowerCase() === "uv"
+  ) {
+    return rewriteWin32UvModuleSpawnArgs(args.slice(2), cwd, merged);
+  }
+
+  if (path.isAbsolute(command) && fs.existsSync(command)) {
+    return { command, args };
+  }
+
+  try {
+    const out = execSync("where.exe python", {
+      encoding: "utf8",
+      cwd,
+      env: merged,
+      windowsHide: true,
+      timeout: 8000,
+    });
+    const lines = out
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter((l) => l.length > 0 && !/^INFO:/i.test(l));
+    for (const candidate of lines) {
+      if (
+        fs.existsSync(candidate) &&
+        !candidate.toLowerCase().includes("windowsapps")
+      ) {
+        return { command: candidate, args };
+      }
+    }
+  } catch {
+    /* no python on PATH */
+  }
+
+  try {
+    execSync("py -3 --version", {
+      encoding: "utf8",
+      cwd,
+      env: merged,
+      windowsHide: true,
+      timeout: 8000,
+    });
+    const pyLauncher = path.join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "py.exe",
+    );
+    if (fs.existsSync(pyLauncher)) {
+      return { command: pyLauncher, args: ["-3", ...args] };
+    }
+    return { command: "py", args: ["-3", ...args] };
+  } catch {
+    /* py launcher missing */
+  }
+
+  return { command, args };
+}
+
 /** Strip one layer of wrapping quotes from spawn args (avoids cmd seeing literal `"--"` tokens). */
 function normalizeSpawnArg(arg: string): string {
   const t = arg.trim();
@@ -506,6 +817,26 @@ function normalizeSpawnArg(arg: string): string {
     }
   }
   return arg;
+}
+
+function commandSucceeds(
+  command: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  try {
+    execSync(command, {
+      cwd,
+      env,
+      encoding: "utf8",
+      timeout: 15_000,
+      shell: process.platform === "win32",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function looksLikeCrash(text: string): boolean {
@@ -551,6 +882,22 @@ function profileCommandKey(p: LaunchProfile): string {
   return `${p.command ?? ""}\0${(p.args ?? []).join("\0")}\0${p.workingDirectory ?? "."}\0${JSON.stringify(p.env ?? {})}`;
 }
 
+function isDockerLaunchProfile(p: LaunchProfile): boolean {
+  const cmd = path
+    .basename(p.command ?? "")
+    .replace(/\.exe$/i, "")
+    .replace(/\.cmd$/i, "")
+    .toLowerCase();
+  return cmd === "docker";
+}
+
+function isDockerAvailable(cwd: string, env: NodeJS.ProcessEnv): boolean {
+  return (
+    commandSucceeds("docker --version", cwd, env) &&
+    commandSucceeds("docker compose version", cwd, env)
+  );
+}
+
 function pickNextLaunchProfile(
   projectId: string,
   currentId: string,
@@ -560,11 +907,20 @@ function pickNextLaunchProfile(
   const current = all.find((p) => p.id === currentId);
   if (!current) return null;
   const curKey = profileCommandKey(current);
+  const project = getProject(projectId);
+  const projectPath = project?.path ?? process.cwd();
+  const dockerAvailable = isDockerAvailable(projectPath, {
+    ...process.env,
+    PWD: projectPath,
+  });
+  const canUseProfile = (p: LaunchProfile) =>
+    !isDockerLaunchProfile(p) || dockerAvailable;
 
   const readmeNext = all.find(
     (p) =>
       p.id !== currentId &&
       p.source === "readme" &&
+      canUseProfile(p) &&
       profileCommandKey(p) !== curKey,
   );
   if (readmeNext) return readmeNext;
@@ -576,6 +932,7 @@ function pickNextLaunchProfile(
   });
   for (const p of ordered) {
     if (p.id === currentId) continue;
+    if (!canUseProfile(p)) continue;
     if (profileCommandKey(p) !== curKey) return p;
   }
   return null;
@@ -587,6 +944,7 @@ function shouldTryAlternateLaunchProfile(logTail: string): boolean {
   if (/unknown command:/i.test(logTail)) return true;
   if (/to see a list of supported npm commands/i.test(t)) return true;
   if (/no module named ['"]?uvicorn['"]?/i.test(t)) return true;
+  if (/could not import module/i.test(t)) return true;
   if (/err_pnpm_/i.test(logTail)) return true;
   if (/cannot find module/i.test(logTail)) return true;
   if (/no such file or directory/i.test(t)) return true;
@@ -632,6 +990,21 @@ function parseInUsePortFromLog(logText: string): number | null {
   return null;
 }
 
+function resolveContainedWorkingDirectory(
+  projectPath: string,
+  workingDirectory: string | null | undefined,
+): string | null {
+  const base = path.resolve(projectPath);
+  const requested = workingDirectory?.trim() || ".";
+  if (path.isAbsolute(requested)) return null;
+  const resolved = path.resolve(base, requested);
+  const relative = path.relative(base, resolved);
+  if (relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))) {
+    return resolved;
+  }
+  return null;
+}
+
 export const processService = {
   async start(
     projectId: string,
@@ -660,7 +1033,17 @@ export const processService = {
         ),
       };
     }
-    const cwd = path.resolve(project.path);
+    const cwd = resolveContainedWorkingDirectory(
+      project.path,
+      profile.workingDirectory,
+    );
+    if (!cwd) {
+      return {
+        error: enrichProjectLaunchConfigError(
+          "Could not start: the launch profile working directory must stay inside the project folder.",
+        ),
+      };
+    }
     if (!fs.existsSync(cwd)) {
       logger.warn("Process start: project directory missing", cwd);
       return {
@@ -683,6 +1066,16 @@ export const processService = {
         (p) => p >= MIN_ASSIGNABLE_PORT && p <= MAX_ASSIGNABLE_PORT,
       ),
     );
+    avoid.add(HOST_APP_RENDERER_DEV_PORT);
+    const rendererUrl = process.env.ELECTRON_RENDERER_URL?.trim();
+    if (rendererUrl) {
+      try {
+        const n = parseInt(new URL(rendererUrl).port, 10);
+        if (n >= MIN_ASSIGNABLE_PORT && n <= MAX_ASSIGNABLE_PORT) avoid.add(n);
+      } catch {
+        // ignore invalid URL
+      }
+    }
 
     try {
       let calcomApiProxyPort: number | null = null;
@@ -713,10 +1106,23 @@ export const processService = {
         }
       }
 
-      const port =
-        launchRuntimeMode === "http"
-          ? await findAvailablePort(reservedPorts, avoid)
-          : null;
+      const validationMatrixPort = parseValidationMatrixHttpPort();
+      let port: number | null = null;
+      if (launchRuntimeMode === "http") {
+        if (validationMatrixPort != null) {
+          if (!(await isPortInUse(validationMatrixPort))) {
+            port = validationMatrixPort;
+            reservedPorts.add(port);
+          } else {
+            port = await findAvailablePort(
+              reservedPorts,
+              new Set([...avoid, validationMatrixPort]),
+            );
+          }
+        } else {
+          port = await findAvailablePort(reservedPorts, avoid);
+        }
+      }
       const effectiveHttpPort =
         launchRuntimeMode === "http" ? (calcomApiProxyPort ?? port) : null;
       const id = instanceId();
@@ -758,6 +1164,10 @@ export const processService = {
       ) {
         env.PATH = nodeBinDir + path.delimiter + (env.PATH || "");
       }
+      if (!projectDeclaresOwnPackageManager(cwd)) {
+        env.COREPACK_ENABLE_PROJECT_SPEC = "0";
+      }
+      env.npm_config_cache = path.join(cwd, ".runmyrepo", "npm-cache");
 
       const frameworkKey = normalizeFrameworkKey(project.framework ?? null);
 
@@ -766,8 +1176,18 @@ export const processService = {
       const resolvedCommand = resolveCommand(profile, cwd);
       const cmdName = path
         .basename(resolvedCommand)
+        .replace(/\.exe$/i, "")
         .replace(/\.cmd$/i, "")
         .toLowerCase();
+      if (
+        cmdName === "docker" &&
+        !isDockerAvailable(cwd, { ...env, PWD: cwd })
+      ) {
+        return {
+          error:
+            "Docker is required for this launch profile, but `docker compose` is not available.",
+        };
+      }
       const isPackageManager = ["npm", "pnpm", "yarn"].includes(cmdName);
       if (cmdName === "pnpm") {
         args = ensurePnpmIgnoresParentWorkspace(args, cwd);
@@ -837,6 +1257,11 @@ export const processService = {
         .replace(/\.exe$/i, "")
         .replace(/\.cmd$/i, "")
         .toLowerCase();
+      if (resolvedBase === "python" || resolvedBase === "python3") {
+        const aug = augmentPathWithWinLoginPath(env.PATH ?? env.Path ?? "");
+        env.PATH = aug;
+        env.Path = aug;
+      }
       if (
         port != null &&
         (resolvedBase === "python" || resolvedBase === "python3")
@@ -853,9 +1278,8 @@ export const processService = {
       }
 
       // Python: activate .venv / venv if present.
-      // On Windows (shell=true) prepending to PATH is enough — cmd.exe resolves python from it.
-      // On Unix (shell=false) we also point spawnCommand at the venv binary directly, because
-      // libuv resolves the command before applying the child's env PATH.
+      // Prefer an explicit interpreter path: on Unix libuv resolves the command before child PATH;
+      // on Windows many installs only expose `py`, not `python`, so we also rewrite below.
       let spawnCommand = resolvedCommand;
       if (resolvedBase === "python" || resolvedBase === "python3") {
         const isWin = process.platform === "win32";
@@ -864,7 +1288,10 @@ export const processService = {
           if (fs.existsSync(binDir)) {
             env.VIRTUAL_ENV = path.join(cwd, vDir);
             env.PATH = binDir + path.delimiter + (env.PATH || "");
-            if (!isWin) {
+            if (isWin) {
+              const pyExe = path.join(binDir, "python.exe");
+              if (fs.existsSync(pyExe)) spawnCommand = pyExe;
+            } else {
               const py3 = path.join(binDir, "python3");
               const py = path.join(binDir, "python");
               if (fs.existsSync(py3)) spawnCommand = py3;
@@ -873,6 +1300,53 @@ export const processService = {
             break;
           }
         }
+        if (isWin) {
+          const rw = rewriteWin32SystemPythonIfNeeded(
+            spawnCommand,
+            args,
+            cwd,
+            env,
+          );
+          spawnCommand = rw.command;
+          args = rw.args;
+        }
+      }
+
+      if (resolvedBase === "uv") {
+        const isWin = process.platform === "win32";
+        // So `uv run python …` (legacy saved profiles) finds `.venv\Scripts\python.exe`.
+        for (const vDir of [".venv", "venv"]) {
+          const binDir = path.join(cwd, vDir, isWin ? "Scripts" : "bin");
+          if (fs.existsSync(binDir)) {
+            env.PATH = binDir + path.delimiter + (env.PATH ?? "");
+            break;
+          }
+        }
+        if (isWin) {
+          const merged: NodeJS.ProcessEnv = { ...process.env, ...env };
+          const uvRw = rewriteWin32UvIfNeeded(spawnCommand, args, cwd, merged);
+          spawnCommand = uvRw.command;
+          args = uvRw.args;
+        }
+      }
+
+      if (
+        (cmdName === "pnpm" || cmdName === "yarn") &&
+        !commandSucceeds(`${cmdName} --version`, cwd, env) &&
+        commandSucceeds(`corepack ${cmdName} --version`, cwd, env)
+      ) {
+        args = [cmdName, ...args];
+        spawnCommand = "corepack";
+      } else if (
+        (cmdName === "pnpm" || cmdName === "yarn") &&
+        !commandSucceeds(`${cmdName} --version`, cwd, env)
+      ) {
+        args = [
+          "--yes",
+          `${cmdName}@${getDeclaredPackageManagerVersion(cwd, cmdName)}`,
+          ...args,
+        ];
+        spawnCommand = "npx";
       }
 
       if (calcomApiProxyPort != null) {
@@ -885,7 +1359,7 @@ export const processService = {
       }
 
       const now = new Date().toISOString();
-      const fullCommand = [resolvedCommand, ...args].join(" ");
+      const fullCommand = [spawnCommand, ...args].join(" ");
 
       upsertSession({
         projectId,
@@ -938,13 +1412,30 @@ export const processService = {
       notifyRunningState();
 
       const spawnArgs = args.map((a) => normalizeSpawnArg(String(a)));
-      logger.debug(
-        "[spawn] command:",
+      logger.info(
+        "[LAUNCH-SPAWN] project=%s profile=%s runtime=%s cwd=%s cmd=%s args=%s",
+        projectId,
+        profile.name ?? "(unnamed)",
+        launchRuntimeMode,
+        cwd,
         spawnCommand,
-        "args:",
         JSON.stringify(spawnArgs),
       );
+      logger.debug(
+        "[LAUNCH-SPAWN] env PATH head=%s",
+        (env.PATH ?? env.Path ?? "").slice(0, 400),
+      );
       ensureWindowsSpawnEnv(env);
+      // Dev servers must not inherit Electron/validation NODE_OPTIONS (e.g. `--import` tsx loader);
+      // that breaks Remix/Vite subprocess module resolution (ERR tsx register).
+      if (
+        !(
+          profile.env != null &&
+          Object.prototype.hasOwnProperty.call(profile.env, "NODE_OPTIONS")
+        )
+      ) {
+        delete env.NODE_OPTIONS;
+      }
       // Windows: shell must be true so pnpm/npm/yarn .cmd shims run (never use shell:false here).
       const child = spawn(spawnCommand, spawnArgs, {
         cwd,
@@ -954,6 +1445,9 @@ export const processService = {
       });
       PROCESSES.set(id, child);
       instance.pid = child.pid ?? 0;
+      if (instance.pid > 0) {
+        captureProcessCreationTime(id, instance.pid);
+      }
       savePids();
       const portBindRetriesSoFar = options.portBindRetryCount ?? 0;
 
@@ -1088,6 +1582,18 @@ export const processService = {
                 notifyRunningState();
                 return;
               }
+              if (probeRes.persistent5xx) {
+                const cur = RUNNING.get(id);
+                if (cur && cur.status === "starting") {
+                  applyRunningDespitePersistent5xx(
+                    cur,
+                    detectedPort,
+                    probeRes.statusCode,
+                    projectId,
+                  );
+                }
+                return;
+              }
             }
 
             const elapsed = Date.now() - probeStartAt;
@@ -1134,6 +1640,23 @@ export const processService = {
               inst.detectedPorts = [detectedPort];
               upsertSession({ projectId, lastPort: detectedPort });
               notifyRunningState();
+              return;
+            }
+
+            if (probeRes.persistent5xx) {
+              const cur = RUNNING.get(id);
+              if (cur && cur.status === "starting") {
+                const p =
+                  "port" in probeRes && probeRes.port != null
+                    ? probeRes.port
+                    : effectiveHttpPort;
+                applyRunningDespitePersistent5xx(
+                  cur,
+                  p,
+                  probeRes.statusCode,
+                  projectId,
+                );
+              }
               return;
             }
 
@@ -1203,6 +1726,7 @@ export const processService = {
         instance.exitedAt = new Date().toISOString();
         appendLog(id, "stderr", `Process error: ${err.message}`);
         PROCESSES.delete(id);
+        if (instance.pid > 0) PROCESS_CREATION_TIMES.delete(instance.pid);
         savePids();
         notifyRunningState();
         const proj = getProject(projectId);
@@ -1253,6 +1777,7 @@ export const processService = {
             : "Process exited.";
         appendLog(id, "stderr", exitNote);
         PROCESSES.delete(id);
+        if (instance.pid > 0) PROCESS_CREATION_TIMES.delete(instance.pid);
         savePids();
         notifyRunningState();
 
@@ -1449,6 +1974,7 @@ export const processService = {
     }
 
     PROCESSES.delete(instanceId);
+    if (pid && pid > 0) PROCESS_CREATION_TIMES.delete(pid);
     savePids();
 
     // Wait up to 3 seconds for process to actually die
@@ -1459,6 +1985,26 @@ export const processService = {
           await new Promise((r) => setTimeout(r, 200));
         } catch {
           break; // Dead — good
+        }
+      }
+    }
+
+    const portsToRelease = inst?.detectedPorts?.filter(
+      (p) => typeof p === "number" && p > 0 && p < 65536,
+    );
+    if (portsToRelease?.length) {
+      for (const p of portsToRelease) {
+        const freed = await waitUntilPortFree(p, 8_000);
+        if (!freed && process.platform === "win32" && pid && pid > 0) {
+          try {
+            await execAsync(`taskkill /T /F /PID ${pid}`, {
+              windowsHide: true,
+              timeout: 5000,
+            });
+          } catch {
+            /* ignore */
+          }
+          await waitUntilPortFree(p, 2_000);
         }
       }
     }

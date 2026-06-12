@@ -1,6 +1,8 @@
 import path from 'node:path';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import type { Project, LaunchProfile } from '@devlauncher/shared';
-import { projectId, launchProfileId } from '@devlauncher/shared';
+import { projectId, launchProfileId, parseGitHubUrl } from '@devlauncher/shared';
 import { getDb } from '../infra/db.js';
 import { contentHashProject } from '../infra/hash-project.js';
 import { nowISO } from '@devlauncher/shared';
@@ -316,9 +318,9 @@ export function normalizeGitHubUrl(url: string): string {
   }
   try {
     const u = new URL(raw);
-    if (u.hostname.toLowerCase() !== 'github.com') return url;
-    const pathname = u.pathname.replace(/\.git$/i, '').replace(/\/+$/, '').trim();
-    const parts = pathname.split('/').filter(Boolean);
+    if (u.hostname.toLowerCase() !== "github.com") return url;
+    const pathname = u.pathname.replace(/\.git$/i, "").replace(/\/+$/, "").trim();
+    const parts = pathname.split("/").filter(Boolean);
     if (parts.length < 2) return url;
     const owner = parts[0].toLowerCase();
     const repo = parts[1].toLowerCase();
@@ -326,6 +328,83 @@ export function normalizeGitHubUrl(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** Resolved GitHub source: URL stored at clone time and/or `git remote get-url origin`. */
+export interface ProjectSourceUrlInfo {
+  catalogUrl: string | null;
+  gitRemoteUrl: string | null;
+  /** Normalized https://github.com/owner/repo for display / open in browser. */
+  displayUrl: string | null;
+  /** True when `origin` points at a different repo than the catalog URL. */
+  remoteDiffersFromCatalog: boolean;
+}
+
+function tryGetGitOriginRemote(projectPath: string): string | null {
+  try {
+    if (!fs.existsSync(path.join(projectPath, ".git"))) return null;
+  } catch {
+    return null;
+  }
+  try {
+    const out = execFileSync(
+      "git",
+      ["-C", projectPath, "remote", "get-url", "origin"],
+      {
+        encoding: "utf8",
+        timeout: 8000,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+function githubHttpsFromRemote(remote: string): string | null {
+  const parsed = parseGitHubUrl(remote.trim());
+  if (parsed) return `https://github.com/${parsed.owner}/${parsed.repo}`;
+  try {
+    const n = normalizeGitHubUrl(remote);
+    if (n.startsWith("https://github.com/")) return n;
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+/**
+ * Prefer the catalog URL from runmyrepo (clone flow); fall back to git `origin` for folder scans.
+ */
+export function getProjectSourceUrlInfo(projectId: string): ProjectSourceUrlInfo {
+  const project = getProject(projectId);
+  if (!project?.path) {
+    return {
+      catalogUrl: null,
+      gitRemoteUrl: null,
+      displayUrl: null,
+      remoteDiffersFromCatalog: false,
+    };
+  }
+  const catalogUrl = project.githubUrl?.trim() || null;
+  const gitRemoteUrl = tryGetGitOriginRemote(project.path);
+  const fromRemote = gitRemoteUrl ? githubHttpsFromRemote(gitRemoteUrl) : null;
+  const fromCatalog = catalogUrl ? normalizeGitHubUrl(catalogUrl) : null;
+
+  const displayUrl = fromCatalog ?? fromRemote ?? null;
+  let remoteDiffersFromCatalog = false;
+  if (fromCatalog && fromRemote) {
+    remoteDiffersFromCatalog = fromCatalog !== fromRemote;
+  }
+
+  return {
+    catalogUrl,
+    gitRemoteUrl,
+    displayUrl,
+    remoteDiffersFromCatalog,
+  };
 }
 
 /** Get project by GitHub URL for clone duplicate check (case-insensitive). Returns id and path if found. */

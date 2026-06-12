@@ -7,6 +7,7 @@ import { clearAllCache, getCacheStats } from '../services/cache-service.js';
 import { appSettingsSchema } from '@devlauncher/shared';
 import { getMainWindow } from '../window.js';
 import { processService } from '../services/process-service.js';
+import { resolveCargoExe } from '../services/setup-analysis-service.js';
 
 async function stopAllRunningProcesses(): Promise<void> {
   for (const inst of processService.listRunning()) {
@@ -35,7 +36,9 @@ function notifyCatalogChanged(): void {
   }
 }
 
-const APP_VERSION = '0.1.0';
+// In a packaged build app.getVersion() reads apps/desktop/package.json; in dev
+// (electron run as defaultApp) it reports Electron's own version, so fall back.
+const APP_VERSION = app.isPackaged ? app.getVersion() : '0.1.0';
 
 export function registerAppIpc(): void {
   ipcMain.handle('app:setWindowTitle', (_event, title: string) => {
@@ -57,6 +60,10 @@ export function registerAppIpc(): void {
       dbPath,
       configPath,
     };
+  });
+
+  ipcMain.handle('app:resolveCargoExe', async () => {
+    return resolveCargoExe();
   });
 
   ipcMain.handle('app:checkGit', async () => {

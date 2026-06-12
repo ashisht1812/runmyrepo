@@ -14,6 +14,9 @@ import { getFileSignature } from "./detector-service.js";
 import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
 import { getCached, setCache, invalidateByType } from "./cache-service.js";
 import { contentHashProject } from "../infra/hash-project.js";
+
+/** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
+const SETUP_PLAN_LOGIC_REVISION = "2026-06-agent-setup-v1";
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,
@@ -49,8 +52,24 @@ import {
 import { classifyProject } from "./project-classifier.js";
 import { logger } from "../infra/logger.js";
 import { getRealNodeBinDir } from "./node-bin.js";
+import { getSettings } from "./config-service.js";
+import { analyzeAgentSetup } from "./agent-setup-service.js";
 
 const README_NAMES = ["README.md", "Readme.md", "readme.md"];
+
+function sleepSync(ms: number): void {
+  if (ms <= 0) return;
+  try {
+    const buf = new SharedArrayBuffer(4);
+    const view = new Int32Array(buf);
+    Atomics.wait(view, 0, 0, ms);
+  } catch {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      /* busy-wait fallback when Atomics.wait is unavailable */
+    }
+  }
+}
 const ENV_EXAMPLE_NAMES = [
   ".env.example",
   ".env.sample",
@@ -112,6 +131,7 @@ const SOURCE_ENV_SCAN_DIRS = [
   "lib",
   "config",
   "scripts",
+  "pipelines",
 ];
 const SOURCE_ENV_SCAN_EXTS = new Set([
   ".js",
@@ -121,9 +141,30 @@ const SOURCE_ENV_SCAN_EXTS = new Set([
   ".tsx",
   ".jsx",
   ".json",
+  ".py",
 ]);
+
+/** Python: os.environ / getenv — same keys we surface for Node `process.env`. */
+const PYTHON_ENV_SOURCE_PATTERNS: RegExp[] = [
+  /\bos\.environ\[['"]([A-Z][A-Z0-9_]+)['"]\]/g,
+  /\bos\.environ\.get\(\s*['"]([A-Z][A-Z0-9_]+)['"]/g,
+  /\bos\.getenv\(\s*['"]([A-Z][A-Z0-9_]+)['"]/g,
+  /\bgetenv\(\s*['"]([A-Z][A-Z0-9_]+)['"]/g,
+];
 const OPTIONAL_ENV_KEYS = new Set(["NODE_ENV", "PORT", "HOST", "TZ"]);
 const SOURCE_ENV_MAX_FILES = 180;
+const DOTNET_SCAN_SKIP_DIRS = new Set([
+  ".git",
+  ".github",
+  "node_modules",
+  "bin",
+  "obj",
+  "packages",
+  ".vs",
+  ".idea",
+]);
+const DOTNET_SCAN_MAX_DEPTH = 5;
+const DOTNET_SCAN_MAX_PROJECTS = 60;
 
 async function existsAsync(filePath: string): Promise<boolean> {
   try {
@@ -163,12 +204,16 @@ const PM_VERSION_CMD_RE = /^(pnpm|yarn|npm) --version$/i;
 /** Same PATH issue as package managers: Electron may not inherit nvm/fnm/volta paths; prefer real Node bin. */
 const NODE_VERSION_CMD_RE = /^node\s+--version$/i;
 
+/** `cargo`/`rustc` live under ~/.cargo/bin; Electron often omits that from PATH — match install spawns (buildPmToolPathEnv includes .cargo/bin). */
+const RUST_TOOL_VERSION_CMD_RE = /^(cargo|rustc)\s+--version$/i;
+
 /**
  * Run a version check command; returns { stdout, success }.
  * Package manager checks with a project path use a PATH that prefers the real Node bin and
  * Corepack shims so we do not read a stale global binary from AppData\\npm on Windows.
  * `node --version` uses the same enhanced PATH when a project path is set so prerequisite checks
  * match what works in a normal shell.
+ * `cargo --version` / `rustc --version` use the same enhanced PATH as dependency installs (includes ~/.cargo/bin).
  * Other tools stay global and cache by command only.
  */
 function runVersionCheck(
@@ -181,7 +226,9 @@ function runVersionCheck(
     Boolean(resolvedRoot) && PM_VERSION_CMD_RE.test(command.trim());
   const useNodePath =
     Boolean(resolvedRoot) && NODE_VERSION_CMD_RE.test(command.trim());
-  const useEnhancedPath = usePmPath || useNodePath;
+  const useRustPath =
+    Boolean(resolvedRoot) && RUST_TOOL_VERSION_CMD_RE.test(command.trim());
+  const useEnhancedPath = usePmPath || useNodePath || useRustPath;
   const cacheKey = useEnhancedPath ? `${cmdNorm}@@${resolvedRoot!}` : cmdNorm;
   const cached = versionCache.get(cacheKey);
   if (cached) return cached;
@@ -189,12 +236,19 @@ function runVersionCheck(
     `version:${cacheKey}`,
     "static",
   );
-  if (cachedDb) {
+  if (cachedDb?.success) {
     versionCache.set(cacheKey, cachedDb);
     return cachedDb;
   }
 
-  try {
+  const buildExecOpts = (): {
+    encoding: "utf8";
+    timeout: number;
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    shell: boolean;
+    stdio: ["pipe", "pipe", "ignore"];
+  } => {
     const opts: {
       encoding: "utf8";
       timeout: number;
@@ -214,27 +268,128 @@ function runVersionCheck(
         ? buildPmToolPathEnv(resolvedRoot, process.env)
         : { ...process.env, PWD: resolvedRoot };
     }
-    const stdout = execSync(command, opts);
-    const result = { stdout: (stdout || "").trim(), success: true };
-    versionCache.set(cacheKey, result);
-    setCache(
-      `version:${cacheKey}`,
-      "version",
-      "static",
-      result,
-      VERSION_TTL_MS,
+    return opts;
+  };
+
+  const shouldRetryProbe = (() => {
+    const c = command.trim().toLowerCase();
+    return (
+      c === "git --version" ||
+      c === "node --version" ||
+      /^python(?:\d+)? --version$/i.test(c) ||
+      c === "docker --version"
     );
-    return result;
+  })();
+
+  try {
+    let lastErr: unknown;
+    const attempts = shouldRetryProbe ? 3 : 1;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const stdout = execSync(command, buildExecOpts());
+        const result = { stdout: (stdout || "").trim(), success: true };
+        versionCache.set(cacheKey, result);
+        setCache(
+          `version:${cacheKey}`,
+          "version",
+          "static",
+          result,
+          VERSION_TTL_MS,
+        );
+        return result;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < attempts - 1) {
+          // Brief backoff: Windows occasionally fails these probes under parallel
+          // IO (Defender, git.exe lock contention) even when the tool is installed.
+          sleepSync(120);
+          continue;
+        }
+      }
+    }
+    throw lastErr;
   } catch {
+    const pm = command.trim().match(/^(pnpm|yarn) --version$/i);
+    if (resolvedRoot && useEnhancedPath && pm) {
+      try {
+        const alt = `corepack ${pm[1]!.toLowerCase()} --version`;
+        const stdout = execSync(alt, buildExecOpts());
+        const result = { stdout: (stdout || "").trim(), success: true };
+        versionCache.set(cacheKey, result);
+        setCache(
+          `version:${cacheKey}`,
+          "version",
+          "static",
+          result,
+          VERSION_TTL_MS,
+        );
+        return result;
+      } catch {
+        /* fall through */
+      }
+    }
+    const nodePrimary = command.trim().match(/^node --version$/i);
+    if (resolvedRoot && useEnhancedPath && nodePrimary) {
+      const nodeDir = getRealNodeBinDir(resolvedRoot);
+      const nodeExe =
+        process.platform === "win32"
+          ? path.join(nodeDir, "node.exe")
+          : path.join(nodeDir, "node");
+      if (nodeDir && fs.existsSync(nodeExe)) {
+        try {
+          const stdout = execSync(`"${nodeExe}" --version`, buildExecOpts());
+          const result = { stdout: (stdout || "").trim(), success: true };
+          versionCache.set(cacheKey, result);
+          setCache(
+            `version:${cacheKey}`,
+            "version",
+            "static",
+            result,
+            VERSION_TTL_MS,
+          );
+          return result;
+        } catch {
+          /* fall through */
+        }
+      }
+    }
+    const rustPrimary = command.trim().match(/^(cargo|rustc)\s+--version$/i);
+    if (resolvedRoot && useEnhancedPath && rustPrimary) {
+      const resolved = resolveCargoExe();
+      if (resolved.cargoExe) {
+        const tool = rustPrimary[1]!.toLowerCase();
+        const binDir = path.dirname(resolved.cargoExe);
+        const exe =
+          tool === "cargo"
+            ? resolved.cargoExe
+            : path.join(
+                binDir,
+                process.platform === "win32" ? "rustc.exe" : "rustc",
+              );
+        if (fs.existsSync(exe)) {
+          try {
+            const stdout = execSync(`"${exe}" --version`, buildExecOpts());
+            const result = { stdout: (stdout || "").trim(), success: true };
+            versionCache.set(cacheKey, result);
+            setCache(
+              `version:${cacheKey}`,
+              "version",
+              "static",
+              result,
+              VERSION_TTL_MS,
+            );
+            return result;
+          } catch {
+            /* fall through */
+          }
+        }
+      }
+    }
+    // Do **not** persist failed version probes to the long-lived cache.
+    // Transient Windows failures (AV locks, busy git.exe during parallel
+    // validation, PATH races) would otherwise poison `git --version` /
+    // `node --version` for the entire process and look like "Git not installed".
     const result = { stdout: "", success: false };
-    versionCache.set(cacheKey, result);
-    setCache(
-      `version:${cacheKey}`,
-      "version",
-      "static",
-      result,
-      VERSION_TTL_MS,
-    );
     return result;
   }
 }
@@ -268,6 +423,179 @@ function versionMeetsRequirement(
   const num = parseInt(required.replace(/\+$/, "").trim(), 10);
   if (Number.isNaN(num)) return true;
   return plus ? installedMajor >= num : installedMajor >= num;
+}
+
+function parseDotnetSdkMajor(version: string): number | null {
+  const m = (version || "").trim().match(/^(\d+)\./);
+  if (!m) return null;
+  const major = parseInt(m[1], 10);
+  return Number.isFinite(major) ? major : null;
+}
+
+function compareSemverLike(a: string, b: string): number {
+  const ap = a.split(".").map((s) => parseInt(s, 10));
+  const bp = b.split(".").map((s) => parseInt(s, 10));
+  const len = Math.max(ap.length, bp.length);
+  for (let i = 0; i < len; i++) {
+    const av = Number.isFinite(ap[i]) ? ap[i] : 0;
+    const bv = Number.isFinite(bp[i]) ? bp[i] : 0;
+    if (av > bv) return 1;
+    if (av < bv) return -1;
+  }
+  return 0;
+}
+
+function parseDotnetSdkVersions(output: string): string[] {
+  return (output || "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .map((line) => line.match(/^(\d+\.\d+\.\d+)/)?.[1] ?? "")
+    .filter(Boolean);
+}
+
+function parseDotnetTargetMajor(tfm: string): number | null {
+  const token = tfm.trim().toLowerCase();
+  if (!token) return null;
+  const net = token.match(/^net(\d+)\.(\d+)(?:[-].*)?$/);
+  if (net) {
+    const major = parseInt(net[1], 10);
+    return Number.isFinite(major) ? major : null;
+  }
+  const core = token.match(/^netcoreapp(\d+)\.(\d+)(?:[-].*)?$/);
+  if (core) {
+    const major = parseInt(core[1], 10);
+    return Number.isFinite(major) ? major : null;
+  }
+  return null;
+}
+
+function extractDotnetTargetMajorsFromCsproj(raw: string): number[] {
+  const majors: number[] = [];
+  const re = /<TargetFrameworks?>\s*([^<]+)\s*<\/TargetFrameworks?>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(raw)) !== null) {
+    const targets = (m[1] ?? "")
+      .split(";")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const tfm of targets) {
+      const major = parseDotnetTargetMajor(tfm);
+      if (major != null) majors.push(major);
+    }
+  }
+  return majors;
+}
+
+function parseCsprojPathsFromSln(content: string): string[] {
+  const out: string[] = [];
+  const re =
+    /Project\s*\(\s*"[^"]*"\s*\)\s*=\s*"[^"]*"\s*,\s*"([^"]+\.csproj)"/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(content)) !== null) {
+    const rel = m[1]?.replace(/\\/g, "/");
+    if (rel) out.push(rel);
+  }
+  return out;
+}
+
+function collectDotnetCsprojCandidates(
+  projectPath: string,
+  signature: ReturnType<typeof getFileSignature>,
+): string[] {
+  const candidates = new Set<string>();
+  for (const f of signature.keyFiles) {
+    if (f.toLowerCase().endsWith(".csproj")) {
+      candidates.add(path.join(projectPath, f));
+    }
+  }
+
+  if (signature.hasSln) {
+    let entries: string[] = [];
+    try {
+      entries = fs
+        .readdirSync(projectPath)
+        .filter((f) => f.toLowerCase().endsWith(".sln"));
+    } catch {
+      entries = [];
+    }
+    for (const slnName of entries) {
+      try {
+        const raw = fs.readFileSync(path.join(projectPath, slnName), "utf-8");
+        for (const rel of parseCsprojPathsFromSln(raw)) {
+          const abs = path.resolve(projectPath, rel);
+          if (fs.existsSync(abs)) candidates.add(abs);
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  if (candidates.size > 0) {
+    return [...candidates].slice(0, DOTNET_SCAN_MAX_PROJECTS);
+  }
+
+  const queue: Array<{ dir: string; depth: number }> = [
+    { dir: projectPath, depth: 0 },
+  ];
+  while (queue.length > 0 && candidates.size < DOTNET_SCAN_MAX_PROJECTS) {
+    const next = queue.shift();
+    if (!next) break;
+    if (next.depth > DOTNET_SCAN_MAX_DEPTH) continue;
+    let entries: fs.Dirent[] = [];
+    try {
+      entries = fs.readdirSync(next.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      if (ent.isFile() && ent.name.toLowerCase().endsWith(".csproj")) {
+        candidates.add(path.join(next.dir, ent.name));
+        if (candidates.size >= DOTNET_SCAN_MAX_PROJECTS) break;
+        continue;
+      }
+      if (!ent.isDirectory()) continue;
+      if (DOTNET_SCAN_SKIP_DIRS.has(ent.name)) continue;
+      queue.push({ dir: path.join(next.dir, ent.name), depth: next.depth + 1 });
+    }
+  }
+  return [...candidates];
+}
+
+async function inferDotnetRequiredMajor(
+  projectPath: string,
+  signature: ReturnType<typeof getFileSignature>,
+): Promise<number | null> {
+  let globalMajor: number | null = null;
+  try {
+    const raw = await fs.promises.readFile(
+      path.join(projectPath, "global.json"),
+      "utf-8",
+    );
+    const parsed = JSON.parse(raw) as { sdk?: { version?: string } };
+    globalMajor = parseDotnetSdkMajor(parsed.sdk?.version ?? "");
+  } catch {
+    globalMajor = null;
+  }
+
+  const csprojFiles = collectDotnetCsprojCandidates(projectPath, signature);
+  let tfmMaxMajor: number | null = null;
+  for (const csproj of csprojFiles) {
+    try {
+      const raw = await fs.promises.readFile(csproj, "utf-8");
+      const majors = extractDotnetTargetMajorsFromCsproj(raw);
+      for (const m of majors) {
+        tfmMaxMajor = tfmMaxMajor == null ? m : Math.max(tfmMaxMajor, m);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (globalMajor == null && tfmMaxMajor == null) return null;
+  if (globalMajor == null) return tfmMaxMajor;
+  if (tfmMaxMajor == null) return globalMajor;
+  return Math.max(globalMajor, tfmMaxMajor);
 }
 
 async function getReadmePath(projectPath: string): Promise<string | null> {
@@ -716,7 +1044,7 @@ function inferPythonRequirement(
   return undefined;
 }
 
-export type PackageManagerName = "npm" | "yarn" | "pnpm";
+export type PackageManagerName = "npm" | "yarn" | "pnpm" | "bun";
 
 export interface DetectedPackageManager {
   name: PackageManagerName;
@@ -725,44 +1053,207 @@ export interface DetectedPackageManager {
 }
 
 /**
- * Detect package manager for a Node project: packageManager field > lockfiles > .yarnrc.yml > default npm.
- * Priority when multiple lockfiles exist: pnpm-lock.yaml > yarn.lock > package-lock.json.
+ * Closest directory from projectPath upward that has a JS lockfile (monorepo root).
+ */
+async function findNodeInstallRoot(projectPath: string): Promise<string> {
+  let dir = path.resolve(projectPath);
+  for (let i = 0; i < 14; i++) {
+    if (
+      (await existsAsync(path.join(dir, "pnpm-lock.yaml"))) ||
+      (await existsAsync(path.join(dir, "pnpm-workspace.yaml"))) ||
+      (await existsAsync(path.join(dir, "yarn.lock"))) ||
+      (await existsAsync(path.join(dir, "package-lock.json"))) ||
+      (await existsAsync(path.join(dir, "bun.lock"))) ||
+      (await existsAsync(path.join(dir, "bun.lockb")))
+    ) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(projectPath);
+}
+
+/** Monorepo / workspace install root (lockfile). Used when verifying node_modules after install. */
+export function resolveNodeToolingRoot(projectPath: string): string {
+  let dir = path.resolve(projectPath);
+  for (let i = 0; i < 14; i++) {
+    if (
+      fs.existsSync(path.join(dir, "pnpm-lock.yaml")) ||
+      fs.existsSync(path.join(dir, "pnpm-workspace.yaml")) ||
+      fs.existsSync(path.join(dir, "yarn.lock")) ||
+      fs.existsSync(path.join(dir, "package-lock.json")) ||
+      fs.existsSync(path.join(dir, "bun.lock")) ||
+      fs.existsSync(path.join(dir, "bun.lockb"))
+    ) {
+      return dir;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return path.resolve(projectPath);
+}
+
+function nodeModulesPresentForRoots(
+  projectPath: string,
+  toolingRoot: string,
+): boolean {
+  return (
+    rootOrWorkspaceNodeModulesPresent(projectPath) ||
+    rootOrWorkspaceNodeModulesPresent(toolingRoot)
+  );
+}
+
+/** True if node_modules exists at the project path or at the JS lockfile root (monorepo / workspace install). */
+export function nodeModulesPresentForProject(projectPath: string): boolean {
+  return nodeModulesPresentForRoots(
+    projectPath,
+    resolveNodeToolingRoot(projectPath),
+  );
+}
+
+/** Sync variant for `checkProjectDependencies` (install command selection). */
+function packageJsonUsesWorkspaceSpecSync(pkgPath: string): boolean {
+  try {
+    const raw = fs.readFileSync(pkgPath, "utf-8");
+    if (/["']workspace:[^'"]+["']/.test(raw)) return true;
+    if (/["']catalog:/.test(raw)) return true;
+    const pkg = JSON.parse(raw) as Record<string, unknown>;
+    const scan = (rec: unknown): boolean => {
+      if (!rec || typeof rec !== "object") return false;
+      for (const v of Object.values(rec as Record<string, unknown>)) {
+        if (typeof v === "string" && v.startsWith("workspace:")) return true;
+        if (typeof v === "string" && v.startsWith("catalog:")) return true;
+      }
+      return false;
+    };
+    return (
+      scan(pkg.dependencies) ||
+      scan(pkg.devDependencies) ||
+      scan(pkg.optionalDependencies) ||
+      scan(pkg.peerDependencies)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** True when package.json uses pnpm/yarn workspace specs (`workspace:*`) — plain npm cannot install these. */
+async function packageJsonUsesWorkspaceSpec(pkgPath: string): Promise<boolean> {
+  try {
+    const raw = await fs.promises.readFile(pkgPath, "utf-8");
+    if (/["']workspace:[^'"]+["']/.test(raw)) return true;
+    if (/["']catalog:/.test(raw)) return true;
+    const pkg = JSON.parse(raw) as Record<string, unknown>;
+    const scan = (rec: unknown): boolean => {
+      if (!rec || typeof rec !== "object") return false;
+      for (const v of Object.values(rec as Record<string, unknown>)) {
+        if (typeof v === "string" && v.startsWith("workspace:")) return true;
+        if (typeof v === "string" && v.startsWith("catalog:")) return true;
+      }
+      return false;
+    };
+    return (
+      scan(pkg.dependencies) ||
+      scan(pkg.devDependencies) ||
+      scan(pkg.optionalDependencies) ||
+      scan(pkg.peerDependencies)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detect package manager for a Node project: lockfiles and workspace layout first
+ * (npm cannot resolve `workspace:` deps), then packageManager field when ambiguous.
  */
 export async function detectPackageManager(
   projectPath: string,
 ): Promise<DetectedPackageManager | null> {
-  const pkgPath = path.join(projectPath, "package.json");
-  if (!(await existsAsync(pkgPath))) return null;
-  let name: PackageManagerName = "npm";
-  let requiredVersion: string | undefined;
-  try {
-    const pkg = JSON.parse(await fs.promises.readFile(pkgPath, "utf-8")) as {
-      packageManager?: string;
-    };
-    const pm = pkg.packageManager;
-    if (pm && typeof pm === "string") {
-      const match = pm.match(/^(yarn|pnpm|npm)@(.+)$/);
-      if (match) {
-        name = match[1] as PackageManagerName;
-        requiredVersion = match[2]?.trim();
+  const leafPkgPath = path.join(projectPath, "package.json");
+  if (!(await existsAsync(leafPkgPath))) return null;
+
+  const toolingRoot = await findNodeInstallRoot(projectPath);
+  const rootPkgPath = path.join(toolingRoot, "package.json");
+
+  let fieldTool: PackageManagerName = "npm";
+  let fieldRequiredVersion: string | undefined;
+
+  const readPmField = async (
+    pkgJsonPath: string,
+  ): Promise<{ tool: PackageManagerName; ver?: string } | null> => {
+    try {
+      const pkg = JSON.parse(
+        await fs.promises.readFile(pkgJsonPath, "utf-8"),
+      ) as { packageManager?: string };
+      const pm = pkg.packageManager;
+      if (pm && typeof pm === "string") {
+        const match = pm.match(/^(yarn|pnpm|npm|bun)(?:@(.+))?$/i);
+        if (match) {
+          const t = match[1]!.toLowerCase();
+          if (t === "yarn" || t === "pnpm" || t === "npm" || t === "bun") {
+            return { tool: t, ver: match[2]?.trim() };
+          }
+        }
       }
+    } catch {
+      /* ignore */
     }
-  } catch {
-    // ignore
+    return null;
+  };
+
+  const rootField =
+    toolingRoot !== path.resolve(projectPath) &&
+    (await existsAsync(rootPkgPath))
+      ? await readPmField(rootPkgPath)
+      : null;
+  const leafField = await readPmField(leafPkgPath);
+  const chosenField = rootField ?? leafField;
+  if (chosenField) {
+    fieldTool = chosenField.tool;
+    fieldRequiredVersion = chosenField.ver;
   }
-  if (name === "npm" || !requiredVersion) {
-    const hasPnpm = await existsAsync(path.join(projectPath, "pnpm-lock.yaml"));
-    const hasYarn = await existsAsync(path.join(projectPath, "yarn.lock"));
-    const hasYarnrcYml = await existsAsync(
-      path.join(projectPath, ".yarnrc.yml"),
-    );
-    const hasPackageLock = await existsAsync(
-      path.join(projectPath, "package-lock.json"),
-    );
-    if (hasPnpm) name = "pnpm";
-    else if (hasYarn || hasYarnrcYml) name = "yarn";
-    else if (hasPackageLock) name = "npm";
+
+  const hasPnpmLock = await existsAsync(
+    path.join(toolingRoot, "pnpm-lock.yaml"),
+  );
+  const hasPnpmWorkspace = await existsAsync(
+    path.join(toolingRoot, "pnpm-workspace.yaml"),
+  );
+  const hasYarnLock = await existsAsync(path.join(toolingRoot, "yarn.lock"));
+  const hasYarnrcYml = await existsAsync(path.join(toolingRoot, ".yarnrc.yml"));
+  const hasPackageLock = await existsAsync(
+    path.join(toolingRoot, "package-lock.json"),
+  );
+  const hasBunLock =
+    (await existsAsync(path.join(toolingRoot, "bun.lock"))) ||
+    (await existsAsync(path.join(toolingRoot, "bun.lockb")));
+  const usesWorkspaceDeps =
+    (await packageJsonUsesWorkspaceSpec(leafPkgPath)) ||
+    (toolingRoot !== path.resolve(projectPath) &&
+      (await existsAsync(rootPkgPath)) &&
+      (await packageJsonUsesWorkspaceSpec(rootPkgPath)));
+
+  let name: PackageManagerName;
+  if (hasBunLock) {
+    name = "bun";
+  } else if (hasPnpmLock || hasPnpmWorkspace) {
+    name = "pnpm";
+  } else if (hasYarnLock || hasYarnrcYml) {
+    name = "yarn";
+  } else if (usesWorkspaceDeps) {
+    name = "pnpm";
+  } else if (hasPackageLock) {
+    name = "npm";
+  } else {
+    name = fieldTool;
   }
+
+  const requiredVersion = fieldTool === name ? fieldRequiredVersion : undefined;
+
   return { name, requiredVersion: requiredVersion || undefined };
 }
 
@@ -788,6 +1279,450 @@ function versionMatchesRequired(installed: string, required: string): boolean {
   return true;
 }
 
+/** Prepend rustup/CARGO_HOME bin dirs when missing (deduped). */
+export function prependRustToolBinsToPath(basePath: string): string {
+  const extra = rustupStyleBinDirs();
+  if (extra.length === 0) return basePath;
+  const parts = basePath.split(path.delimiter).filter(Boolean);
+  const seen = new Set(parts.map((p) => p.toLowerCase()));
+  const toAdd = extra.filter((d) => !seen.has(d.toLowerCase()));
+  if (toAdd.length === 0) return basePath;
+  return [...toAdd, ...parts].join(path.delimiter);
+}
+
+function dedupePathSegments(merged: string): string {
+  const parts = merged.split(path.delimiter).filter(Boolean);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const p of parts) {
+    const k = p.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(p);
+  }
+  return out.join(path.delimiter);
+}
+
+const CARGO_DEPTH_SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "target",
+  "dist",
+  "build",
+  ".venv",
+  "venv",
+  "__pycache__",
+  ".cargo",
+]);
+
+/**
+ * True if any `Cargo.toml` exists at the project root or up to `maxDepth` directory levels below it
+ * (covers monorepos with nested crates, e.g. `src-tauri/Cargo.toml` several levels deep).
+ */
+export function projectTreeHasCargoTomlWithinDepth(
+  projectRoot: string,
+  maxDepth: number,
+): boolean {
+  const root = path.resolve(projectRoot);
+  function walkDir(dir: string, depth: number): boolean {
+    if (depth > maxDepth) return false;
+    try {
+      if (fs.existsSync(path.join(dir, "Cargo.toml"))) return true;
+    } catch {
+      /* ignore */
+    }
+    if (depth >= maxDepth) return false;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory()) continue;
+      if (CARGO_DEPTH_SKIP_DIRS.has(e.name)) continue;
+      if (walkDir(path.join(dir, e.name), depth + 1)) return true;
+    }
+    return false;
+  }
+  return walkDir(root, 0);
+}
+
+/** Cached Machine+User PATH (registry); avoids spawning PowerShell on every probe during analyze. */
+let cachedWinLoginPathPrefix: string | null | undefined;
+
+function getWinLoginPathPrefix(): string {
+  if (process.platform !== "win32") return "";
+  if (cachedWinLoginPathPrefix !== undefined) {
+    return cachedWinLoginPathPrefix ?? "";
+  }
+  try {
+    const out = execSync(
+      `powershell.exe -NoProfile -NonInteractive -Command "$m=[Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','Machine')); $u=[Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','User')); Write-Output ($m + ';' + $u)"`,
+      {
+        encoding: "utf8",
+        timeout: 12000,
+        windowsHide: true,
+      },
+    ).trim();
+    cachedWinLoginPathPrefix = out || null;
+  } catch {
+    cachedWinLoginPathPrefix = null;
+  }
+  return cachedWinLoginPathPrefix ?? "";
+}
+
+export type CargoResolveSource =
+  | "registry"
+  | "override"
+  | "known-dir"
+  | "none";
+
+export interface ResolveCargoExeResult {
+  cargoExe: string | null;
+  source: CargoResolveSource;
+  /** Best-effort; used for install env */
+  cargoHome?: string;
+  rustupHome?: string;
+}
+
+let cachedCargoResolve: { key: string; result: ResolveCargoExeResult } | null =
+  null;
+
+function cargoResolveCacheKey(): string {
+  try {
+    const s = getSettings();
+    return [
+      s.rustCargoBinDir ?? "",
+      process.env.CARGO_HOME ?? "",
+      process.env.RUSTUP_HOME ?? "",
+      getWinLoginPathPrefix(),
+    ].join("\x1e");
+  } catch {
+    return "";
+  }
+}
+
+function normalizeUserCargoOverride(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null;
+  const p = path.resolve(raw.trim());
+  try {
+    const st = fs.statSync(p);
+    if (st.isFile() && p.toLowerCase().endsWith(".exe")) return p;
+    if (st.isDirectory()) {
+      const exe = path.join(p, "cargo.exe");
+      if (fs.existsSync(exe)) return exe;
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function dirContainsCargoExe(dir: string): boolean {
+  try {
+    const exe = path.join(dir, "cargo.exe");
+    if (fs.existsSync(exe)) return true;
+    if (process.platform !== "win32") {
+      const unix = path.join(dir, "cargo");
+      return fs.existsSync(unix);
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+function deriveCargoEnvFromCargoExe(
+  cargoExe: string,
+): Pick<ResolveCargoExeResult, "cargoHome" | "rustupHome"> {
+  const norm = cargoExe.replace(/\\/g, "/").toLowerCase();
+  const home = os.homedir();
+  if (process.env.CARGO_HOME) {
+    return {
+      cargoHome: process.env.CARGO_HOME,
+      rustupHome: process.env.RUSTUP_HOME ?? path.join(home, ".rustup"),
+    };
+  }
+  if (norm.includes("/.cargo/bin/cargo")) {
+    const cargoHome = path.join(home, ".cargo");
+    return {
+      cargoHome,
+      rustupHome: process.env.RUSTUP_HOME ?? path.join(home, ".rustup"),
+    };
+  }
+  const binDir = path.dirname(cargoExe);
+  if (path.basename(binDir).toLowerCase() === "bin") {
+    const parent = path.dirname(binDir);
+    if (path.basename(parent).toLowerCase() === ".cargo") {
+      return {
+        cargoHome: parent,
+        rustupHome: process.env.RUSTUP_HOME ?? path.join(home, ".rustup"),
+      };
+    }
+  }
+  return {
+    cargoHome: path.join(home, ".cargo"),
+    rustupHome: process.env.RUSTUP_HOME ?? path.join(home, ".rustup"),
+  };
+}
+
+/**
+ * Directories that may contain `cargo` / `cargo.exe`, in discovery order.
+ * Only includes directories that actually contain a cargo executable.
+ */
+export function rustupStyleBinDirs(): string[] {
+  const dirs: string[] = [];
+  const pushIfCargo = (d: string) => {
+    const trimmed = d.trim();
+    if (!trimmed) return;
+    if (!dirContainsCargoExe(trimmed)) return;
+    dirs.push(path.normalize(trimmed));
+  };
+
+  try {
+    const overrideExe = normalizeUserCargoOverride(getSettings().rustCargoBinDir);
+    if (overrideExe) {
+      pushIfCargo(path.dirname(overrideExe));
+      return dedupeDirsKeepOrder(dirs);
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const cargoHome = process.env.CARGO_HOME;
+  if (cargoHome) {
+    pushIfCargo(path.join(cargoHome, "bin"));
+  }
+  pushIfCargo(path.join(os.homedir(), ".cargo", "bin"));
+
+  if (process.platform === "win32") {
+    const pf = process.env.ProgramFiles;
+    if (pf) {
+      try {
+        for (const name of fs.readdirSync(pf)) {
+          if (!/^rust/i.test(name)) continue;
+          pushIfCargo(path.join(pf, name, "bin"));
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    const programData = process.env.ProgramData;
+    if (programData) {
+      pushIfCargo(path.join(programData, "chocolatey", "bin"));
+    }
+    pushIfCargo(path.join(os.homedir(), "scoop", "shims"));
+  }
+
+  return dedupeDirsKeepOrder(dirs);
+}
+
+function dedupeDirsKeepOrder(dirs: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const d of dirs) {
+    const k = d.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(d);
+  }
+  return out;
+}
+
+/**
+ * Resolve `cargo.exe` on Windows (and `cargo` on other platforms) for prerequisite checks and installs.
+ * Result is cached until {@link invalidateCargoResolverCache} or relevant inputs change.
+ */
+export function resolveCargoExe(): ResolveCargoExeResult {
+  const key = cargoResolveCacheKey();
+  if (cachedCargoResolve?.key === key) {
+    return cachedCargoResolve.result;
+  }
+
+  const overrideExe = normalizeUserCargoOverride(getSettings().rustCargoBinDir);
+  if (overrideExe) {
+    const envs = deriveCargoEnvFromCargoExe(overrideExe);
+    const result: ResolveCargoExeResult = {
+      cargoExe: overrideExe,
+      source: "override",
+      ...envs,
+    };
+    cachedCargoResolve = { key, result };
+    return result;
+  }
+
+  if (process.platform !== "win32") {
+    const tail = process.env.PATH ?? "";
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: tail, Path: tail };
+    try {
+      const stdout = execSync("command -v cargo", {
+        encoding: "utf8",
+        timeout: 8000,
+        shell: true,
+        env,
+      });
+      const first = stdout
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .find((l) => l.length > 0);
+      if (first && fs.existsSync(first)) {
+        const envs = deriveCargoEnvFromCargoExe(first);
+        const result: ResolveCargoExeResult = {
+          cargoExe: first,
+          source: "registry",
+          ...envs,
+        };
+        cachedCargoResolve = { key, result };
+        return result;
+      }
+    } catch {
+      /* fall through */
+    }
+    for (const d of rustupStyleBinDirs()) {
+      const unix = path.join(d, "cargo");
+      if (fs.existsSync(unix)) {
+        const envs = deriveCargoEnvFromCargoExe(unix);
+        const result: ResolveCargoExeResult = {
+          cargoExe: unix,
+          source: "known-dir",
+          ...envs,
+        };
+        cachedCargoResolve = { key, result };
+        return result;
+      }
+    }
+    const none: ResolveCargoExeResult = { cargoExe: null, source: "none" };
+    cachedCargoResolve = { key, result: none };
+    return none;
+  }
+
+  const rawTail = process.env.PATH ?? process.env.Path ?? "";
+  const mergedPath = prependRustToolBinsToPath(
+    augmentPathWithWinLoginPath(rawTail),
+  );
+  const runEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    PATH: mergedPath,
+    Path: mergedPath,
+  };
+  try {
+    const stdout = execSync("where.exe cargo", {
+      encoding: "utf8",
+      timeout: 8000,
+      windowsHide: true,
+      env: runEnv,
+    });
+    const first = stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find((l) => l.length > 0 && !/^INFO:/i.test(l));
+    if (first && fs.existsSync(first)) {
+      const envs = deriveCargoEnvFromCargoExe(first);
+      const result: ResolveCargoExeResult = {
+        cargoExe: first,
+        source: "registry",
+        ...envs,
+      };
+      cachedCargoResolve = { key, result };
+      return result;
+    }
+  } catch {
+    /* where found nothing */
+  }
+
+  for (const d of rustupStyleBinDirs()) {
+    const exe = path.join(d, "cargo.exe");
+    try {
+      if (fs.existsSync(exe)) {
+        const envs = deriveCargoEnvFromCargoExe(exe);
+        const result: ResolveCargoExeResult = {
+          cargoExe: exe,
+          source: "known-dir",
+          ...envs,
+        };
+        cachedCargoResolve = { key, result };
+        return result;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const none: ResolveCargoExeResult = { cargoExe: null, source: "none" };
+  cachedCargoResolve = { key, result: none };
+  return none;
+}
+
+/** Call when `rustCargoBinDir` (or related env) changes so discovery re-runs. */
+export function invalidateCargoResolverCache(): void {
+  cachedCargoResolve = null;
+}
+
+/**
+ * True if `cargo --version` succeeds with the same PATH as prerequisite checks and npm installs
+ * ({@link buildPmToolPathEnv}). Use this for install gating — {@link resolveCargoExe} alone uses a
+ * narrower PATH and can disagree with the Rust prerequisite row.
+ */
+export function isCargoVersionCheckPassing(projectPath: string): boolean {
+  return runVersionCheck("cargo --version", projectPath).success;
+}
+
+/**
+ * Resolve cargo for Windows npm installs: try {@link resolveCargoExe}, then `where.exe cargo` using the
+ * full install spawn env (Node + Corepack + rust bins + registry PATH — same as {@link buildPmToolPathEnv}).
+ */
+export function resolveCargoExeForInstallEnv(
+  installEnv: NodeJS.ProcessEnv,
+): ResolveCargoExeResult {
+  const primary = resolveCargoExe();
+  if (primary.cargoExe) return primary;
+  if (process.platform !== "win32") {
+    return { cargoExe: null, source: "none" };
+  }
+  const pathStr = installEnv.PATH ?? installEnv.Path ?? "";
+  const runEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...installEnv,
+    PATH: pathStr,
+    Path: pathStr,
+  };
+  try {
+    const stdout = execSync("where.exe cargo", {
+      encoding: "utf8",
+      timeout: 8000,
+      windowsHide: true,
+      env: runEnv,
+    });
+    const first = stdout
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find((l) => l.length > 0 && !/^INFO:/i.test(l));
+    if (first && fs.existsSync(first)) {
+      const envs = deriveCargoEnvFromCargoExe(first);
+      return {
+        cargoExe: first,
+        source: "registry",
+        ...envs,
+      };
+    }
+  } catch {
+    /* where found nothing */
+  }
+  return { cargoExe: null, source: "none" };
+}
+
+/**
+ * Packaged Electron often inherits a truncated PATH. Merge Machine+User PATH from
+ * the registry (same as a login shell) so tools like cargo/scoop/choco shims resolve.
+ */
+export function augmentPathWithWinLoginPath(tail: string): string {
+  if (process.platform !== "win32") return tail;
+  const prefix = getWinLoginPathPrefix();
+  if (!prefix) return tail;
+  return dedupePathSegments(`${prefix}${path.delimiter}${tail}`);
+}
+
 /** PATH for corepack/pnpm/yarn: real Node bin first (corepack shims), then corepack home, then AppData\\npm—matches install spawns in setup-run-service. */
 export function buildPmToolPathEnv(
   projectPath: string,
@@ -796,14 +1731,50 @@ export function buildPmToolPathEnv(
   const nodeBinDir = getRealNodeBinDir(projectPath);
   const parts: string[] = [];
   if (nodeBinDir) parts.push(nodeBinDir);
+  for (const binDir of rustupStyleBinDirs()) {
+    if (!parts.some((p) => p.toLowerCase() === binDir.toLowerCase())) {
+      parts.push(binDir);
+    }
+  }
   parts.push(path.join(os.homedir(), ".corepack", "bin"));
   const appDataNpm = process.env.APPDATA
     ? path.join(process.env.APPDATA, "npm")
     : "";
   if (appDataNpm) parts.push(appDataNpm);
-  const tail = base.PATH ?? "";
+  const rawTail = base.PATH ?? base.Path ?? "";
+  const tail =
+    process.platform === "win32"
+      ? augmentPathWithWinLoginPath(rawTail)
+      : rawTail;
   if (tail) parts.push(tail);
-  return { ...base, PWD: projectPath, PATH: parts.join(path.delimiter) };
+  const mergedPath = parts.join(path.delimiter);
+  const env: NodeJS.ProcessEnv = {
+    ...base,
+    PWD: projectPath,
+    PATH: mergedPath,
+    Path: mergedPath,
+  };
+  // If the cloned project does not declare its own `packageManager` field,
+  // prevent corepack from walking up to an ancestor (e.g. an enclosing IDE
+  // workspace) and picking up an unrelated packageManager pin.
+  if (!projectDeclaresOwnPackageManagerSync(projectPath)) {
+    env.COREPACK_ENABLE_PROJECT_SPEC = "0";
+  }
+  return env;
+}
+
+function projectDeclaresOwnPackageManagerSync(projectRoot: string): boolean {
+  try {
+    const pkgPath = path.join(projectRoot, "package.json");
+    const raw = fs.readFileSync(pkgPath, "utf-8");
+    const parsed = JSON.parse(raw) as { packageManager?: unknown };
+    return (
+      typeof parsed.packageManager === "string" &&
+      parsed.packageManager.length > 0
+    );
+  } catch {
+    return false;
+  }
 }
 
 function runCommandInCwdWithOutput(
@@ -824,14 +1795,6 @@ function runCommandInCwdWithOutput(
   } catch {
     return { success: false, stdout: "", status: 1 };
   }
-}
-
-function runCommandInCwd(command: string, cwd: string): boolean {
-  const { success } = runCommandInCwdWithOutput(command, cwd, {
-    ...process.env,
-    PWD: cwd,
-  });
-  return success;
 }
 
 function clearVersionCheckCache(command: string): void {
@@ -899,12 +1862,11 @@ function runCorepackEnableInstallPrepare(
   semverOnly: string,
   fixEnv: NodeJS.ProcessEnv,
 ): void {
-  if (!semverOnly || !/^[\d.]/.test(semverOnly)) return;
   try {
     execSync("corepack enable", {
       cwd: projectPath,
       encoding: "utf-8",
-      timeout: 30000,
+      timeout: 30_000,
       shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"],
       env: fixEnv,
@@ -924,8 +1886,10 @@ function runCorepackEnableInstallPrepare(
   } catch {
     /* ignore */
   }
+  const semver = semverOnly.trim();
+  const spec = semver && /^[\d.]/.test(semver) ? semver : "latest";
   try {
-    execSync(`corepack prepare ${tool}@${semverOnly} --activate`, {
+    execSync(`corepack prepare ${tool}@${spec} --activate`, {
       cwd: projectPath,
       encoding: "utf-8",
       timeout: 120_000,
@@ -933,9 +1897,7 @@ function runCorepackEnableInstallPrepare(
       stdio: ["ignore", "pipe", "pipe"],
       env: fixEnv,
     });
-    logger.debug(
-      `[COREPACK] corepack prepare ${tool}@${semverOnly} --activate ok`,
-    );
+    logger.debug(`[COREPACK] corepack prepare ${tool}@${spec} --activate ok`);
   } catch (e) {
     logger.debug(
       `[COREPACK] corepack prepare ${tool} failed:`,
@@ -1127,13 +2089,19 @@ async function checkPrerequisites(
       if (!yarnOk) tryCorepackFixYarn();
       if (yarnOk && !versionOk && required) tryCorepackFixYarn();
 
-      const status = yarnOk && versionOk ? "pass" : "fail";
+      let status: SetupStepStatus =
+        yarnOk && versionOk ? "pass" : "fail";
       let description: string | undefined;
       if (status === "fail" && required && yarnOk && installed && !versionOk) {
         description = `Yarn ${required} required, you have ${installed}. Run: npm install -g yarn@${required}`;
       } else if (status === "fail" && !yarnOk) {
         description =
           "Yarn required but not installed. Run: npm install -g yarn";
+      }
+      if (status === "fail" && !yarnOk && runVersionCheck("npm --version", projectPath).success) {
+        status = "warning";
+        description =
+          "Yarn is not available on PATH, but npm is. Node installs will use npm instead.";
       }
       steps.push({
         id: "prereq_yarn",
@@ -1247,13 +2215,22 @@ async function checkPrerequisites(
         tryCorepackFix();
       }
 
-      const status = pnpmOk && versionOk ? "pass" : "fail";
+      let status: SetupStepStatus = pnpmOk && versionOk ? "pass" : "fail";
       let description: string | undefined;
       if (status === "fail" && required && pnpmOk && installed && !versionOk) {
         description = `pnpm ${required} required, you have ${installed}. Run: npm install -g pnpm@${required}`;
       } else if (status === "fail" && !pnpmOk) {
         description =
           "pnpm required but not installed. Run: npm install -g pnpm";
+      }
+      if (
+        status === "fail" &&
+        !pnpmOk &&
+        runVersionCheck("npm --version", projectPath).success
+      ) {
+        status = "warning";
+        description =
+          "pnpm is not available on PATH, but npm is. Node installs will use npm instead.";
       }
       steps.push({
         id: "prereq_pnpm",
@@ -1267,6 +2244,47 @@ async function checkPrerequisites(
         downloadLink: "https://pnpm.io/installation",
         isRequired: true,
         installCommand: "corepack enable",
+        description,
+      });
+    } else if (packageManager?.name === "bun") {
+      const required = packageManager.requiredVersion;
+      let { stdout: bunOut, success: bunOk } = runVersionCheck(
+        "bun --version",
+        projectPath,
+      );
+      let installed = (bunOut || "").trim().replace(/^v/, "");
+      let versionOk =
+        !required || versionMatchesRequired(installed || "0", required);
+      if ((!bunOk || (required && !versionOk)) && runVersionCheck("corepack --version", projectPath).success) {
+        runVersionCheck("corepack enable", projectPath);
+        runVersionCheck("corepack install", projectPath);
+        ({ stdout: bunOut, success: bunOk } = runVersionCheck(
+          "bun --version",
+          projectPath,
+        ));
+        installed = (bunOut || "").trim().replace(/^v/, "");
+        versionOk =
+          !required || versionMatchesRequired(installed || "0", required);
+      }
+      const status: SetupStepStatus = bunOk && versionOk ? "pass" : "fail";
+      let description: string | undefined;
+      if (status === "fail" && required && bunOk && installed && !versionOk) {
+        description = `Bun ${required} required, you have ${installed}. Install or upgrade Bun from bun.sh.`;
+      } else if (status === "fail" && !bunOk) {
+        description = "Bun required but not installed. Install from bun.sh/install.";
+      }
+      steps.push({
+        id: "prereq_bun",
+        kind: "prerequisite",
+        title: "Bun",
+        status,
+        actionType: "guide",
+        requiredVersion: required,
+        installedVersion: bunOk ? (bunOut?.trim() ?? undefined) : undefined,
+        verifyCommand: "bun --version",
+        downloadLink: "https://bun.sh/docs/installation",
+        isRequired: true,
+        installCommand: "bun --version",
         description,
       });
     }
@@ -1351,6 +2369,53 @@ async function checkPrerequisites(
       isRequired: false,
       optionalNote:
         "Recommended when using Docker-based services, but the dev server can usually run without it.",
+    });
+  }
+
+  const needsDotnet = signature.hasCsproj || signature.hasSln;
+  if (needsDotnet) {
+    const dotnetVersion = runVersionCheck("dotnet --version", projectPath);
+    const dotnetSdks = runVersionCheck("dotnet --list-sdks", projectPath);
+    const sdkVersions = dotnetSdks.success
+      ? parseDotnetSdkVersions(dotnetSdks.stdout)
+      : [];
+    const sortedSdkVersions = [...sdkVersions].sort(compareSemverLike);
+    const highestSdk =
+      sortedSdkVersions.length > 0
+        ? sortedSdkVersions[sortedSdkVersions.length - 1]
+        : undefined;
+    const installedMajor = highestSdk ? parseDotnetSdkMajor(highestSdk) : null;
+    const requiredMajor = await inferDotnetRequiredMajor(
+      projectPath,
+      signature,
+    );
+    const meetsRequired =
+      installedMajor != null &&
+      (requiredMajor == null || installedMajor >= requiredMajor);
+    let description: string | undefined;
+    if (!dotnetVersion.success) {
+      description =
+        ".NET SDK is required but dotnet is not installed. Install from dotnet.microsoft.com/download/ and restart your terminal.";
+    } else if (installedMajor == null) {
+      description =
+        ".NET runtime was detected, but no SDKs were found (`dotnet --list-sdks` is empty). Install a .NET SDK (runtime alone is not enough).";
+    } else if (requiredMajor != null && installedMajor < requiredMajor) {
+      description = `.NET ${requiredMajor}+ SDK required by this repository. Installed SDK: ${highestSdk}. Install .NET ${requiredMajor} SDK from dotnet.microsoft.com/download/.`;
+    }
+    steps.push({
+      id: "prereq_dotnet",
+      kind: "prerequisite",
+      title: ".NET SDK",
+      status: meetsRequired ? "pass" : "fail",
+      actionType: "guide",
+      requiredVersion: requiredMajor != null ? `${requiredMajor}+` : undefined,
+      installedVersion:
+        highestSdk ??
+        (dotnetVersion.success ? dotnetVersion.stdout : undefined),
+      verifyCommand: "dotnet --list-sdks",
+      downloadLink: "https://dotnet.microsoft.com/download",
+      isRequired: true,
+      description,
     });
   }
 
@@ -1441,7 +2506,6 @@ async function checkPrerequisites(
   const needsGo = signature.hasGoMod;
   if (needsGo) {
     const { stdout, success } = runVersionCheck("go version", projectPath);
-    const match = stdout.match(/go(\d+\.\d+)/);
     let goReq: string | undefined;
     try {
       const goMod = await fs.promises.readFile(
@@ -1470,9 +2534,12 @@ async function checkPrerequisites(
     });
   }
 
-  const needsRust = signature.hasCargoToml;
+  const needsRust =
+    signature.hasCargoToml ||
+    projectTreeHasCargoTomlWithinDepth(projectPath, 3);
   if (needsRust) {
-    const { stdout, success } = runVersionCheck("rustc --version", projectPath);
+    const { stdout, success } = runVersionCheck("cargo --version", projectPath);
+    const rustOptionalForHybridRepo = signature.hasPackageJson;
     steps.push({
       id: "prereq_rust",
       kind: "prerequisite",
@@ -1480,12 +2547,33 @@ async function checkPrerequisites(
       status: success ? "pass" : "fail",
       actionType: "guide",
       installedVersion: success ? stdout.trim() : undefined,
-      verifyCommand: "rustc --version",
+      verifyCommand: "cargo --version",
       downloadLink: "https://rustup.rs/",
+      isRequired: !rustOptionalForHybridRepo,
+      description: success
+        ? undefined
+        : rustOptionalForHybridRepo
+          ? "Rust not detected. Optional for frontend-only launch in hybrid repos; install with rustup.rs for wasm/native steps."
+          : "Rust is required but not installed. Install with rustup.rs",
+    });
+  }
+
+  const needsFlutter = signature.hasPubspecYaml;
+  if (needsFlutter) {
+    const { stdout, success } = runVersionCheck("flutter --version", projectPath);
+    steps.push({
+      id: "prereq_flutter",
+      kind: "prerequisite",
+      title: "Flutter SDK",
+      status: success ? "pass" : "fail",
+      actionType: "guide",
+      installedVersion: success ? stdout.trim().split("\n")[0] : undefined,
+      verifyCommand: "flutter --version",
+      downloadLink: "https://docs.flutter.dev/get-started/install",
       isRequired: true,
       description: success
         ? undefined
-        : "Rust is required but not installed. Install with rustup.rs",
+        : "Flutter SDK is required for Dart / pubspec projects. Install from flutter.dev and ensure `flutter` is on PATH.",
     });
   }
 
@@ -1582,6 +2670,7 @@ async function checkPrerequisites(
     installedVersion: gitLfsOut.success ? gitLfsOut.stdout : undefined,
     verifyCommand: "git lfs version",
     downloadLink: "https://git-lfs.github.com/",
+    isRequired: false,
   });
 
   return steps;
@@ -1659,6 +2748,21 @@ function pythonVenvUserPackagesPresent(projectPath: string): boolean {
   return false;
 }
 
+function pickPythonRequirementsPath(projectPath: string): string | null {
+  const candidates = [
+    "requirements.txt",
+    path.join("requirements", "dev.txt"),
+    path.join("requirements", "common.txt"),
+    path.join("requirements", "prod.txt"),
+    path.join("requirements", "tests.txt"),
+    "requirements-dev.txt",
+  ].map((p) => path.join(projectPath, p));
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 function rootNodeModulesPopulated(projectPath: string): boolean {
   const rootNm = path.join(projectPath, "node_modules");
   try {
@@ -1672,13 +2776,44 @@ function rootNodeModulesPopulated(projectPath: string): boolean {
   }
 }
 
+function rootNodeModulesPopulatedForRoots(
+  projectPath: string,
+  toolingRoot: string,
+): boolean {
+  return (
+    rootNodeModulesPopulated(projectPath) ||
+    rootNodeModulesPopulated(toolingRoot)
+  );
+}
+
 /** True when a lockfile exists but node_modules does not show the matching install stamp (partial/copied tree). */
 function nodeLockfileInstallLooksStale(
   projectPath: string,
   signature: ReturnType<typeof getFileSignature>,
+  resolvedPm?: "npm" | "pnpm" | "yarn" | "bun",
 ): boolean {
   const rootNm = path.join(projectPath, "node_modules");
   if (!fs.existsSync(rootNm)) return false;
+  // Honor the package manager actually chosen: repos with multiple lockfiles
+  // (e.g. both yarn.lock and package-lock.json) must not be flagged stale just
+  // because the non-selected PM's stamp is absent.
+  if (resolvedPm === "pnpm") {
+    return !fs.existsSync(path.join(rootNm, ".modules.yaml"));
+  }
+  if (resolvedPm === "yarn") {
+    if (fs.existsSync(path.join(projectPath, ".pnp.cjs"))) return false;
+    if (fs.existsSync(path.join(projectPath, ".yarnrc.yml"))) {
+      return (
+        !fs.existsSync(path.join(projectPath, ".yarn", "install-state.gz")) &&
+        !fs.existsSync(path.join(rootNm, ".yarn-state.yml"))
+      );
+    }
+    return false;
+  }
+  if (resolvedPm === "bun") return false;
+  if (resolvedPm === "npm") {
+    return !fs.existsSync(path.join(rootNm, ".package-lock.json"));
+  }
   if (signature.hasPackageLock)
     return !fs.existsSync(path.join(rootNm, ".package-lock.json"));
   if (signature.hasPnpmLock)
@@ -1741,32 +2876,118 @@ function checkProjectDependencies(
 ): DependencyStep[] {
   const steps: DependencyStep[] = [];
   if (signature.hasPackageJson) {
-    const hasNodeModules = rootOrWorkspaceNodeModulesPresent(projectPath);
-    const rootPopulated = rootNodeModulesPopulated(projectPath);
+    const toolingRoot = resolveNodeToolingRoot(projectPath);
+    const hasNodeModules = nodeModulesPresentForRoots(projectPath, toolingRoot);
+    const rootPopulated = rootNodeModulesPopulatedForRoots(
+      projectPath,
+      toolingRoot,
+    );
     let packageCount: number | undefined;
+    const parsePackageManagerName = (
+      raw: unknown,
+    ): PackageManagerName | undefined => {
+      if (typeof raw !== "string") return undefined;
+      const match = raw.trim().match(/^(yarn|pnpm|npm|bun)(?:@.+)?$/i);
+      if (!match) return undefined;
+      const name = match[1]!.toLowerCase();
+      return name === "yarn" || name === "pnpm" || name === "npm" || name === "bun"
+        ? name
+        : undefined;
+    };
+    let leafDeclaredPm: PackageManagerName | undefined;
     try {
       const pkgPath = path.join(projectPath, "package.json");
       const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8")) as {
         dependencies?: Record<string, unknown>;
         devDependencies?: Record<string, unknown>;
+        packageManager?: unknown;
       };
       const deps =
         Object.keys(pkg.dependencies ?? {}).length +
         Object.keys(pkg.devDependencies ?? {}).length;
       packageCount = deps || undefined;
+      leafDeclaredPm = parsePackageManagerName(pkg.packageManager);
     } catch {
       // ignore
     }
-    const pm =
+    let rootDeclaredPm: PackageManagerName | undefined;
+    const toolingPkgPath = path.join(toolingRoot, "package.json");
+    if (
+      path.resolve(toolingRoot) !== path.resolve(projectPath) &&
+      fs.existsSync(toolingPkgPath)
+    ) {
+      try {
+        const toolingPkg = JSON.parse(
+          fs.readFileSync(toolingPkgPath, "utf-8"),
+        ) as { packageManager?: unknown };
+        rootDeclaredPm = parsePackageManagerName(toolingPkg.packageManager);
+      } catch {
+        // ignore
+      }
+    }
+    const declaredPm = rootDeclaredPm ?? leafDeclaredPm;
+    let pm =
       packageManager?.name ??
-      (signature.hasPnpmLock ? "pnpm" : signature.hasYarnLock ? "yarn" : "npm");
+      declaredPm ??
+      (signature.hasPnpmLock
+        ? "pnpm"
+        : signature.hasYarnLock
+          ? "yarn"
+          : fs.existsSync(path.join(toolingRoot, "bun.lock")) ||
+              fs.existsSync(path.join(toolingRoot, "bun.lockb"))
+            ? "bun"
+            : "npm");
+    let yarnResolvedToNpmFallback = false;
+    let pnpmResolvedToNpmFallback = false;
+    const toolingHasPnpmWorkspace = fs.existsSync(
+      path.join(toolingRoot, "pnpm-workspace.yaml"),
+    );
+    const leafPkgPath = path.join(projectPath, "package.json");
+    const rootPkgPathWs = path.join(toolingRoot, "package.json");
+    const usesWorkspaceDepsSync =
+      packageJsonUsesWorkspaceSpecSync(leafPkgPath) ||
+      (path.resolve(toolingRoot) !== path.resolve(projectPath) &&
+        fs.existsSync(rootPkgPathWs) &&
+        packageJsonUsesWorkspaceSpecSync(rootPkgPathWs));
+    const lockfileRequiresPnpm =
+      signature.hasPnpmLock ||
+      toolingHasPnpmWorkspace ||
+      usesWorkspaceDepsSync;
+    const lockfileRequiresYarn =
+      signature.hasYarnLock && !signature.hasPackageLock;
+    if (pm === "yarn") {
+      const yarnWorks = runVersionCheck("yarn --version", projectPath).success;
+      const npmWorks = runVersionCheck("npm --version", projectPath).success;
+      if (!yarnWorks && npmWorks && !lockfileRequiresYarn) {
+        pm = "npm";
+        yarnResolvedToNpmFallback = true;
+      }
+    } else if (pm === "pnpm") {
+      const pnpmWorks = runVersionCheck("pnpm --version", projectPath).success;
+      const npmWorks = runVersionCheck("npm --version", projectPath).success;
+      if (!pnpmWorks && npmWorks && !lockfileRequiresPnpm) {
+        pm = "npm";
+        pnpmResolvedToNpmFallback = true;
+      }
+    }
+    const resolvedProject = path.resolve(projectPath);
+    const resolvedTooling = path.resolve(toolingRoot);
+    let installWorkingDirectory = ".";
+    if (resolvedTooling !== resolvedProject) {
+      const rel = path.relative(resolvedProject, resolvedTooling);
+      installWorkingDirectory = path.isAbsolute(rel) ? "." : rel || ".";
+    }
     // Allow lifecycle scripts so native modules (e.g. sharp, sqlite bindings) can build/install correctly.
     const installCmd =
-      pm === "pnpm"
+      pm === "bun"
+        ? "bun install"
+        : pm === "pnpm"
         ? "pnpm install --config.confirmModulesPurge=false"
         : pm === "yarn"
           ? "yarn install"
-          : "npm install --progress";
+          : yarnResolvedToNpmFallback || pnpmResolvedToNpmFallback
+            ? "npm install --progress --legacy-peer-deps"
+            : "npm install --progress";
     let nodeStatus: SetupStepStatus = hasNodeModules ? "pass" : "fail";
     let nodeDescription = hasNodeModules
       ? rootPopulated
@@ -1780,10 +3001,10 @@ function checkProjectDependencies(
     if (
       nodeStatus === "pass" &&
       rootPopulated &&
-      nodeLockfileInstallLooksStale(projectPath, signature)
+      nodeLockfileInstallLooksStale(projectPath, signature, pm)
     ) {
       nodeStatus = "warning";
-      nodeDescription = `${nodeDescription} — lockfile stamp missing under node_modules; run ${pm === "pnpm" ? "pnpm install" : pm === "yarn" ? "yarn install" : "npm install"} to sync.`;
+      nodeDescription = `${nodeDescription} — lockfile stamp missing under node_modules; run ${pm === "bun" ? "bun install" : pm === "pnpm" ? "pnpm install" : pm === "yarn" ? "yarn install" : "npm install"} to sync.`;
     }
     steps.push({
       id: "dep_node",
@@ -1793,16 +3014,22 @@ function checkProjectDependencies(
       status: nodeStatus,
       actionType: "auto",
       installCommand: installCmd,
-      workingDirectory: ".",
+      workingDirectory: installWorkingDirectory,
       packageManager: pm,
       packageCount,
       description: nodeDescription,
     });
   }
-  if (signature.hasRequirementsTxt || signature.hasPyprojectToml) {
+  if (
+    signature.hasRequirementsTxt ||
+    signature.hasPyprojectToml ||
+    signature.hasPipfile ||
+    fs.existsSync(path.join(projectPath, "manage.py")) ||
+    fs.existsSync(path.join(projectPath, "requirements"))
+  ) {
     const hasVenv = pythonVenvPopulated(projectPath);
-    const reqPath = path.join(projectPath, "requirements.txt");
-    const hasReq = fs.existsSync(reqPath);
+    const reqPath = pickPythonRequirementsPath(projectPath);
+    const hasReq = reqPath != null;
     let pyprojectContent: string | null = null;
     if (signature.hasPyprojectToml) {
       try {
@@ -1816,20 +3043,34 @@ function checkProjectDependencies(
     }
     let packageCount: number | undefined;
     if (hasReq) {
-      const content = fs.readFileSync(reqPath, "utf-8");
+      const content = fs.readFileSync(reqPath!, "utf-8");
       const lines = content
         .split(/\n/)
         .filter((l) => l.trim() && !l.trim().startsWith("#"));
       packageCount = lines.length;
     }
-    let installCmd = "pip install -r requirements.txt";
-    let label = "Python packages (requirements.txt)";
-    if (!hasReq && pyprojectContent) {
+    const hasUvLock = fs.existsSync(path.join(projectPath, "uv.lock"));
+    const pyBin = process.platform === "win32" ? "python" : "python3";
+    const reqForCmd =
+      reqPath != null
+        ? path.relative(projectPath, reqPath).replace(/\\/g, "/")
+        : "requirements.txt";
+    let installCmd = `${pyBin} -m pip install --prefer-binary -r ${reqForCmd}`;
+    let label = reqPath
+      ? `Python packages (${reqForCmd})`
+      : "Python packages (requirements.txt)";
+    let packageManager: "pip" | "uv" | "poetry" = "pip";
+    if (hasUvLock) {
+      installCmd = "uv sync";
+      label = "Python packages (uv)";
+      packageManager = "uv";
+    } else if (!hasReq && pyprojectContent) {
       if (pyprojectContent.includes("[tool.poetry]")) {
         installCmd = "poetry install";
         label = "Python packages (Poetry)";
+        packageManager = "poetry";
       } else {
-        installCmd = "pip install -e .";
+        installCmd = `${pyBin} -m pip install --prefer-binary -e .`;
         label = "Python packages (pyproject.toml)";
       }
     }
@@ -1854,12 +3095,28 @@ function checkProjectDependencies(
         ? `${packageCount} packages (venv has project dependencies)`
         : "Python dependencies installed in .venv"
       : hasVenv && !pythonDepsInstalled
-        ? "Virtual environment exists but requirements do not appear installed — run Install (pip install) in this project."
+        ? hasUvLock
+          ? "Virtual environment exists but lockfile not applied — run `uv sync`."
+          : "Virtual environment exists but requirements do not appear installed — run Install (pip install) in this project."
         : missingVenvButRunnable
-          ? "No .venv yet; PEP 621 projects sometimes run after `pip install -e .` in another environment."
-          : packageCount
-            ? `${packageCount} packages to install`
-            : "Create .venv and install";
+          ? hasUvLock
+            ? "No .venv yet; run `uv sync` to create one from uv.lock."
+            : "No .venv yet; PEP 621 projects sometimes run after `pip install -e .` in another environment."
+          : hasUvLock
+            ? "Run `uv sync` to create `.venv` and install locked dependencies."
+            : packageCount
+              ? `${packageCount} packages to install`
+              : "Create .venv and install";
+    logger.info(
+      "[SETUP-ANALYZE-PY] path=%s hasUvLock=%s hasReq=%s hasVenv=%s pm=%s cmd=%s status=%s",
+      projectPath,
+      hasUvLock,
+      hasReq,
+      hasVenv,
+      packageManager,
+      installCmd,
+      pyStatus,
+    );
     steps.push({
       id: "dep_python",
       kind: "dependency",
@@ -1869,7 +3126,7 @@ function checkProjectDependencies(
       actionType: "auto",
       installCommand: installCmd,
       workingDirectory: ".",
-      packageManager: "pip",
+      packageManager,
       packageCount,
       description: pyDescription,
     });
@@ -1960,11 +3217,16 @@ function checkProjectDependencies(
         : "Run go mod download (or commit go.sum)",
     });
   }
-  if (signature.hasCargoToml) {
+  if (
+    signature.hasCargoToml ||
+    projectTreeHasCargoTomlWithinDepth(projectPath, 3)
+  ) {
     const hasLock = fs.existsSync(path.join(projectPath, "Cargo.lock"));
     const fetched = rustTargetOrFetchEvidence(projectPath);
+    const rustOptionalForHybridRepo = signature.hasPackageJson;
     let rustStatus: SetupStepStatus;
     if (fetched) rustStatus = "pass";
+    else if (rustOptionalForHybridRepo) rustStatus = "warning";
     else if (hasLock) rustStatus = "warning";
     else rustStatus = "fail";
     steps.push({
@@ -1979,6 +3241,8 @@ function checkProjectDependencies(
       packageManager: "cargo",
       description: fetched
         ? "target/ present (dependencies fetched or built)"
+        : rustOptionalForHybridRepo
+          ? "Rust crates not prepared yet. Optional for frontend-only launch; run cargo fetch/build when enabling wasm/native features."
         : hasLock
           ? "Cargo.lock present but no target/ yet — run cargo fetch or cargo build"
           : "Add Cargo.lock or run cargo generate-lockfile",
@@ -2055,7 +3319,7 @@ function parseEnvExample(content: string): EnvVarInfo[] {
   return vars;
 }
 
-/** Infer env vars from source usage when no .env.example exists (e.g., process.env.OPENAI_API_KEY). */
+/** Infer env vars from source usage when no .env.example exists (JS/TS `process.env`, Python `os.environ` / `getenv`). */
 async function inferEnvVarsFromSource(
   projectPath: string,
 ): Promise<EnvVarInfo[]> {
@@ -2077,6 +3341,24 @@ async function inferEnvVarsFromSource(
     .filter((p) => fs.existsSync(p));
 
   const files: string[] = [...rootCandidates];
+  try {
+    const ents = await fs.promises.readdir(projectPath, { withFileTypes: true });
+    for (const ent of ents) {
+      if (!ent.isFile() || !ent.name.toLowerCase().endsWith(".py")) continue;
+      const bn = ent.name.slice(0, -3).toLowerCase();
+      if (
+        bn === "main" ||
+        bn === "app" ||
+        bn.startsWith("main_") ||
+        bn.startsWith("run_")
+      ) {
+        files.push(path.join(projectPath, ent.name));
+      }
+      if (files.length >= SOURCE_ENV_MAX_FILES) break;
+    }
+  } catch {
+    /* ignore */
+  }
   for (const dir of dirsToScan) {
     const stack = [dir];
     while (stack.length > 0 && files.length < SOURCE_ENV_MAX_FILES) {
@@ -2112,7 +3394,8 @@ async function inferEnvVarsFromSource(
     } catch {
       continue;
     }
-    for (const re of [dotNotation, bracketNotation]) {
+    const envRes = [dotNotation, bracketNotation, ...PYTHON_ENV_SOURCE_PATTERNS];
+    for (const re of envRes) {
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(content)) !== null) {
@@ -2183,7 +3466,7 @@ async function checkEnvConfig(
 
   const envPath = path.join(projectPath, ".env");
   const hasEnv = await existsAsync(envPath);
-  let currentEnv: Record<string, string> = {};
+  const currentEnv: Record<string, string> = {};
   if (hasEnv) {
     try {
       const envContent = await fs.promises.readFile(envPath, "utf-8");
@@ -2429,18 +3712,45 @@ function applyDependencyPrerequisiteGuards(
   const prereqPnpm = steps.find(
     (s) => s.kind === "prerequisite" && s.id === "prereq_pnpm",
   ) as PrerequisiteStep | undefined;
+  const prereqBun = steps.find(
+    (s) => s.kind === "prerequisite" && s.id === "prereq_bun",
+  ) as PrerequisiteStep | undefined;
   const depNode = steps.find(
     (s) => s.kind === "dependency" && s.id === "dep_node",
   ) as DependencyStep | undefined;
   if (depNode && depNode.status !== "pass") {
-    if (prereqYarn && prereqYarn.status !== "pass") {
+    const nodePackageManagerPrereq =
+      (prereqYarn &&
+        prereqYarn.status !== "pass" &&
+        prereqYarn.status !== "warning") ||
+      (prereqPnpm &&
+        prereqPnpm.status !== "pass" &&
+        prereqPnpm.status !== "warning");
+    if (
+      prereqYarn &&
+      prereqYarn.status !== "pass" &&
+      prereqYarn.status !== "warning"
+    ) {
+      depNode.status = "fail";
+      depNode.description =
+        "Node packages need install; Yarn will be resolved through Corepack/npm fallback";
+    } else if (
+      prereqPnpm &&
+      prereqPnpm.status !== "pass" &&
+      prereqPnpm.status !== "warning"
+    ) {
+      depNode.status = "fail";
+      depNode.description =
+        "Node packages need install; pnpm will be resolved through Corepack/npm fallback";
+    } else if (
+      prereqBun &&
+      prereqBun.status !== "pass" &&
+      prereqBun.status !== "warning"
+    ) {
       depNode.status = "waiting";
-      depNode.description = "Waiting for Yarn to be installed";
-    } else if (prereqPnpm && prereqPnpm.status !== "pass") {
-      depNode.status = "waiting";
-      depNode.description = "Waiting for pnpm to be installed";
-    } else if (depNode.status === "waiting") {
-      if (!rootOrWorkspaceNodeModulesPresent(projectPath)) {
+      depNode.description = "Waiting for Bun to be installed";
+    } else if (depNode.status === "waiting" || nodePackageManagerPrereq) {
+      if (!nodeModulesPresentForProject(projectPath)) {
         depNode.status = "fail";
         const n = depNode.packageCount;
         depNode.description = n
@@ -2565,7 +3875,11 @@ function applyDependencyPrerequisiteGuards(
     (s) => s.kind === "dependency" && s.id === "dep_rust",
   ) as DependencyStep | undefined;
   if (depRust && depRust.status !== "pass") {
-    if (prereqRust && prereqRust.status !== "pass") {
+    if (
+      prereqRust &&
+      prereqRust.status !== "pass" &&
+      prereqRust.isRequired !== false
+    ) {
       depRust.status = "waiting";
       depRust.description = "Waiting for Rust to be installed";
     } else if (depRust.status === "waiting") {
@@ -2592,7 +3906,8 @@ export async function analyzeSetup(
   const project = getProject(projectId);
   if (!project?.path || !fs.existsSync(project.path)) return null;
 
-  const fingerprint = contentHashProject(project.path);
+  const agentSetup = await analyzeAgentSetup(project.path);
+  const fingerprint = `${SETUP_PLAN_LOGIC_REVISION}|${contentHashProject(project.path)}|agent:${agentSetup.fingerprint}`;
   const cached = getCached<SetupPlan>(`setup:${projectId}`, fingerprint);
   if (cached) {
     logger.debug("[ANALYZE] returning cached plan");
@@ -2626,6 +3941,7 @@ export async function analyzeSetup(
       steps: [],
       readmeInstructions: readme ?? undefined,
       analyzedAt: now,
+      agentSetup,
       classification: {
         ...classification,
         confidence,
@@ -2712,6 +4028,7 @@ export async function analyzeSetup(
       monorepoStructure: classification.monorepoStructure,
       readmeCrosscheckNote: readmeCross?.note,
     },
+    agentSetup,
   };
 
   const serviceRequirements = detectServiceRequirements(project.path, plan);
