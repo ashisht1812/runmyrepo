@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 178" role="img" aria-label="Pipeline: 1 Clone repo, 2 Detect stack, 3 Install deps, 4 Configure env (may need input), 5 Start server, 6 Open browser.">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, 'Courier New', monospace; }
+    </style>
+  </defs>
+
+  <!-- cards -->
+  <g>
+    <!-- 1 -->
+    <rect x="0.5" y="0.5" width="125" height="155" rx="8" fill="#0c0c0c" stroke="#1a1a1a"/>
+    <text x="63" y="52" text-anchor="middle" class="mono" font-size="38" font-weight="900" fill="#00c853">1</text>
+    <text x="63" y="86" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#e0e0e0">Clone repo</text>
+    <text x="63" y="107" text-anchor="middle" class="sans" font-size="11" fill="#888888">Pull source</text>
+    <text x="63" y="122" text-anchor="middle" class="sans" font-size="11" fill="#888888">from GitHub</text>
+
+    <text x="137" y="85" class="mono" font-size="20" fill="#00c853">&#8594;</text>
+
+    <!-- 2 -->
+    <rect x="151.5" y="0.5" width="125" height="155" rx="8" fill="#0c0c0c" stroke="#1a1a1a"/>
+    <text x="214" y="52" text-anchor="middle" class="mono" font-size="38" font-weight="900" fill="#00c853">2</text>
+    <text x="214" y="86" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#e0e0e0">Detect stack</text>
+    <text x="214" y="107" text-anchor="middle" class="sans" font-size="11" fill="#888888">Framework &amp;</text>
+    <text x="214" y="122" text-anchor="middle" class="sans" font-size="11" fill="#888888">tooling</text>
+
+    <text x="288" y="85" class="mono" font-size="20" fill="#00c853">&#8594;</text>
+
+    <!-- 3 -->
+    <rect x="302.5" y="0.5" width="125" height="155" rx="8" fill="#0c0c0c" stroke="#1a1a1a"/>
+    <text x="365" y="52" text-anchor="middle" class="mono" font-size="38" font-weight="900" fill="#00c853">3</text>
+    <text x="365" y="86" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#e0e0e0">Install deps</text>
+    <text x="365" y="107" text-anchor="middle" class="sans" font-size="11" fill="#888888">npm/pip/cargo</text>
+    <text x="365" y="122" text-anchor="middle" class="sans" font-size="11" fill="#888888">automatically</text>
+
+    <text x="439" y="85" class="mono" font-size="20" fill="#00c853">&#8594;</text>
+
+    <!-- 4 -->
+    <rect x="453.5" y="0.5" width="125" height="155" rx="8" fill="#0c0c0c" stroke="#1a1a1a"/>
+    <text x="516" y="52" text-anchor="middle" class="mono" font-size="38" font-weight="900" fill="#00c853">4</text>
+    <text x="516" y="86" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#e0e0e0">Configure env</text>
+    <text x="516" y="107" text-anchor="middle" class="sans" font-size="11" fill="#888888">Set .env, flag</text>
+    <text x="516" y="122" text-anchor="middle" class="sans" font-size="11" fill="#888888">missing keys</text>
+    <text x="516" y="143" text-anchor="middle" class="mono" font-size="10.5" fill="#f59e0b">may need input</text>
+
+    <text x="590" y="85" class="mono" font-size="20" fill="#00c853">&#8594;</text>
+
+    <!-- 5 -->
+    <rect x="604.5" y="0.5" width="125" height="155" rx="8" fill="#0c0c0c" stroke="#1a1a1a"/>
+    <text x="667" y="52" text-anchor="middle" class="mono" font-size="38" font-weight="900" fill="#00c853">5</text>
+    <text x="667" y="86" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#e0e0e0">Start server</text>
+    <text x="667" y="107" text-anchor="middle" class="sans" font-size="11" fill="#888888">Launch on</text>
+    <text x="667" y="122" text-anchor="middle" class="sans" font-size="11" fill="#888888">open port</text>
+
+    <text x="741" y="85" class="mono" font-size="20" fill="#00c853">&#8594;</text>
+
+    <!-- 6 -->
+    <rect x="754.5" y="0.5" width="125" height="155" rx="8" fill="#0c0c0c" stroke="#1a1a1a"/>
+    <text x="817" y="52" text-anchor="middle" class="mono" font-size="38" font-weight="900" fill="#00c853">6</text>
+    <text x="817" y="86" text-anchor="middle" class="sans" font-size="13.5" font-weight="700" fill="#e0e0e0">Open browser</text>
+    <text x="817" y="107" text-anchor="middle" class="sans" font-size="11" fill="#888888">App loads</text>
+    <text x="817" y="122" text-anchor="middle" class="sans" font-size="11" fill="#888888">automatically</text>
+  </g>
+</svg>

@@ -65,15 +65,9 @@ No `devcontainer.json`. No `.gitpod.yml`. No nix flakes. Just paste and run.
 
 ## What happens when you click Run
 
-```mermaid
-flowchart LR
-  A[Clone repo] --> B[Detect stack]
-  B --> C[Install deps]
-  C --> D[Configure env]
-  D --> E[Start server]
-  E --> F[Open browser]
-  F --> G[Catalog for next time]
-```
+<p align="center">
+  <img src="docs/images/flow.svg" alt="Pipeline: 1 Clone repo → 2 Detect stack → 3 Install deps → 4 Configure env (may need input) → 5 Start server → 6 Open browser" width="880" />
+</p>
 
 Some steps are automatic. Some are intentionally blocked when they need your input, such as missing API keys, unavailable database services, or OS-level toolchains.
 
@@ -96,22 +90,9 @@ Point runmyrepo at your workspace and it scans existing projects. It groups them
 
 Every project gets a setup and launch health check. runmyrepo automates safe steps and clearly explains what needs your input.
 
-```text
-Ready to run              7   dependencies installed, environment configured
-Needs setup               2   missing API keys or configuration
-Missing dependencies      1   package install required
-
-Example diagnostics:
-⚠ Missing API key: STRIPE_SECRET_KEY
-  → Paste your key to continue
-
-⚠ PostgreSQL not running on :5432
-  → Start the service or switch to SQLite
-
-✓ Dependencies installed
-✓ .env configured (8 set, 2 need input)
-✓ Ready to launch
-```
+<p align="center">
+  <img src="docs/images/diagnostics.svg" alt="Project health summary — Ready to run: 7 (dependencies installed, environment configured). Needs setup: 2 (missing API keys). Missing dependencies: 1. Example diagnostics: missing STRIPE_SECRET_KEY with fix hint, PostgreSQL not running on :5432 with fix hint, dependencies installed, .env configured, ready to launch." width="680" />
+</p>
 
 ---
 
@@ -225,6 +206,18 @@ Let contributors open your project directly in runmyrepo:
 ```
 
 Replace `OWNER/REPO` with your GitHub repo path. When contributors click the badge, runmyrepo opens with your repo pre-loaded.
+
+---
+
+<div align="center">
+
+<img src="docs/images/cta.svg" alt="Stop wasting time on setup. Start running repos in minutes." width="880" />
+
+<p>
+  <a href="https://github.com/ashisht1812/runmyrepo/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-Free-22c55e?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
+</p>
+
+</div>
 
 ---
 
