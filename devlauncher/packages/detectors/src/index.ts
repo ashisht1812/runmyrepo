@@ -26,6 +26,7 @@ export {
   README_NODE_LIBRARY_CROSSCHECK_NOTE,
 } from "./readme-node-crosscheck.js";
 export type { ReadmeNodeLibraryCrosscheck } from "./readme-node-crosscheck.js";
+export { pythonScriptFallbackProfiles } from "./python-detector.js";
 
 /**
  * Registry of detectors. Order matters: first match wins.

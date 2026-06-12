@@ -74,7 +74,11 @@ function inferFramework(pkg: PackageJson): {
       framework: "Next.js",
       flags: { hasNx, hasTurbo, hasLerna },
     };
-  if (keys.some((k) => k === "nuxt") || keys.some((k) => k.startsWith("nuxt")))
+  if (
+    keys.some((k) => k === "nuxt") ||
+    keys.some((k) => k.startsWith("nuxt")) ||
+    keys.some((k) => k.startsWith("@nuxt/"))
+  )
     return {
       type: "node_web_app",
       framework: "Nuxt",
@@ -448,7 +452,8 @@ export const nodeDetector: Detector = async ({
   if (!pkg) return null;
 
   const inferred = inferFramework(pkg);
-  let { type, framework } = inferred;
+  const { type } = inferred;
+  let { framework } = inferred;
   const { hasNx, hasTurbo, hasLerna } = inferred.flags;
 
   // Prefer explicit modern workspace frameworks when present.
