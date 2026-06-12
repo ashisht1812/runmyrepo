@@ -52,6 +52,12 @@ export default tseslint.config(
     },
   },
 
+  // Test harnesses live outside the tsconfig project graph — lint untyped
+  {
+    files: ['tests/**/*.ts', 'tests/**/*.mts', 'tests/**/*.tsx'],
+    ...tseslint.configs.disableTypeChecked,
+  },
+
   // React rules for renderer files only
   {
     files: ['apps/desktop/src/renderer/**/*.{ts,tsx}'],
