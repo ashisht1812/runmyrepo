@@ -1,0 +1,6 @@
+[
+  {"url":"https://github.com/laravel/laravel","slug":"laravel","tier":"D-php","expectedFramework":"Laravel","expectedClassification":"app","shouldLaunch":false,"notes":"Laravel skeleton; needs PHP + Composer."},
+  {"url":"https://github.com/symfony/demo","slug":"symfony-demo","tier":"D-php","expectedFramework":"Symfony","expectedClassification":"app","shouldLaunch":false,"expectedPort":8000,"notes":"Symfony demo; needs PHP + Composer + extensions — classify/setup stress; launch often host-specific."},
+  {"url":"https://github.com/slimphp/Slim-Skeleton","slug":"slim-skeleton","tier":"D-php","expectedFramework":"Slim","expectedClassification":"app","shouldLaunch":false,"expectedPort":8080,"notes":"Slim skeleton; Composer + `php -S` / router — launch varies by PHP install."},
+  {"url":"https://github.com/bagisto/bagisto","slug":"bagisto","tier":"D-php","expectedFramework":"Laravel","expectedClassification":"app","shouldLaunch":false,"notes":"E-commerce; PHP + MySQL."}
+]

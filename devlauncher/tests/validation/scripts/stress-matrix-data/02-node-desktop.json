@@ -1,0 +1,6 @@
+[
+  {"url":"https://github.com/electron/electron-quick-start","slug":"electron-quick-start","tier":"D-node-desktop","expectedFramework":"Electron","expectedClassification":"app","shouldLaunch":true,"runtimeModeHint":"process","notes":"Minimal Electron; HWND / HTTP fallback on Windows."},
+  {"url":"https://github.com/cawa-93/vite-electron-builder","slug":"vite-electron-builder","tier":"D-node-desktop","expectedFramework":"Electron","expectedClassification":"app","shouldLaunch":true,"runtimeModeHint":"process","notes":"Vite + Electron template."},
+  {"url":"https://github.com/tauri-apps/tauri","slug":"tauri","tier":"D-node-desktop","expectedFramework":"Tauri","expectedClassification":"monorepo","shouldLaunch":false,"runtimeModeHint":"process","notes":"Tauri monorepo; examples not at clone root — detection / toolchain stress."},
+  {"url":"https://github.com/tauri-apps/wry","slug":"wry","tier":"D-node-desktop","expectedFramework":"Tauri","expectedClassification":"library","shouldLaunch":false,"notes":"Rust webview crate; adjacent to Tauri stack."}
+]

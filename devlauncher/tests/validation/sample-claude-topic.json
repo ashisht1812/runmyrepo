@@ -1,0 +1,1743 @@
+{
+  "mode": "topic",
+  "generatedAt": "2026-06-07T06:57:56.406Z",
+  "authenticated": true,
+  "total": 175,
+  "ok": 175,
+  "errors": 0,
+  "agentSetupCount": 101,
+  "agentSetupPct": 57.7,
+  "riskAmongAgentCount": 65,
+  "riskAmongAgentPct": 64.4,
+  "highRiskAmongAgentCount": 13,
+  "highRiskAmongAgentPct": 12.9,
+  "agentRepos": [
+    {
+      "ok": true,
+      "source": "Aperivue/medsci-skills",
+      "files": 120,
+      "installables": 25,
+      "risks": 21,
+      "high": 3,
+      "caution": 0,
+      "info": 18,
+      "kinds": {
+        "skill": 25
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "worldwonderer/oh-story-claudecode",
+      "files": 34,
+      "installables": 13,
+      "risks": 7,
+      "high": 0,
+      "caution": 3,
+      "info": 4,
+      "kinds": {
+        "skill": 13
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "mcpware/cross-code-organizer",
+      "files": 3,
+      "installables": 3,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "mcp": 2,
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 2,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "a5c-ai/babysitter",
+      "files": 120,
+      "installables": 119,
+      "risks": 16,
+      "high": 0,
+      "caution": 1,
+      "info": 15,
+      "kinds": {
+        "agent": 2,
+        "config": 9,
+        "skill": 106,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "vanducng/skills",
+      "files": 120,
+      "installables": 27,
+      "risks": 71,
+      "high": 2,
+      "caution": 6,
+      "info": 63,
+      "kinds": {
+        "doc": 2,
+        "skill": 25
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "boshu2/agentops",
+      "files": 120,
+      "installables": 111,
+      "risks": 33,
+      "high": 8,
+      "caution": 2,
+      "info": 23,
+      "kinds": {
+        "skill": 109,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Tibsfox/gsd-skill-creator",
+      "files": 120,
+      "installables": 117,
+      "risks": 10,
+      "high": 1,
+      "caution": 0,
+      "info": 9,
+      "kinds": {
+        "mcp": 1,
+        "skill": 116
+      },
+      "hosts": [],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "yegor256/purist",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1,
+        "skill": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "yegor256/critic",
+      "files": 5,
+      "installables": 5,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1,
+        "skill": 4
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "yegor256/courier",
+      "files": 3,
+      "installables": 3,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1,
+        "skill": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "yegor256/bugscribe",
+      "files": 3,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1,
+        "skill": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "code-yeongyu/oh-my-openagent",
+      "files": 120,
+      "installables": 36,
+      "risks": 29,
+      "high": 7,
+      "caution": 0,
+      "info": 22,
+      "kinds": {
+        "skill": 33,
+        "doc": 1,
+        "mcp": 2
+      },
+      "hosts": [
+        "opencode"
+      ],
+      "activeCapabilities": 2,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ChanMeng666/svg-animation-studio",
+      "files": 8,
+      "installables": 8,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "agent": 3,
+        "skill": 4,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "JSONbored/awesome-claude",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "anbeime/skill",
+      "files": 120,
+      "installables": 29,
+      "risks": 55,
+      "high": 3,
+      "caution": 17,
+      "info": 35,
+      "kinds": {
+        "skill": 29
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "tobihagemann/turbo",
+      "files": 120,
+      "installables": 112,
+      "risks": 10,
+      "high": 0,
+      "caution": 0,
+      "info": 10,
+      "kinds": {
+        "doc": 2,
+        "skill": 110
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "HsuanYuLee/polaris",
+      "files": 79,
+      "installables": 50,
+      "risks": 17,
+      "high": 11,
+      "caution": 1,
+      "info": 5,
+      "kinds": {
+        "hook": 23,
+        "config": 1,
+        "skill": 25,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 23,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "rahulcommercial/claude-code-for-content-creators",
+      "files": 4,
+      "installables": 4,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 4
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "rahulcommercial/claude-code-for-indian-traders",
+      "files": 4,
+      "installables": 4,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 4
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "yurukusa/cc-safe-setup",
+      "files": 3,
+      "installables": 3,
+      "risks": 5,
+      "high": 2,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "doc": 1,
+        "skill": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "whiskfernlowdensitylipoprotein154/figma-console-mcp-skills",
+      "files": 52,
+      "installables": 22,
+      "risks": 11,
+      "high": 0,
+      "caution": 0,
+      "info": 11,
+      "kinds": {
+        "skill": 22
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Highlydeveloped-trowel635/context-graph-compressor",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Glamourous-mammalia359/quest-drop",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Daybreakbluepeter503/advise-project-approach",
+      "files": 3,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1,
+        "skill": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "prasti8527/legal-ai-skills",
+      "files": 74,
+      "installables": 28,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "skill": 28
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Unifying-sheeptick539/revops-skills",
+      "files": 4,
+      "installables": 4,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 4
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "houseunlimited/hinge-auto",
+      "files": 2,
+      "installables": 2,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "kongma1891/microsoft-style-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ajayfastfooted329/claude-linkedin-post-creator",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "kierstenicy452/anti-ai-writing",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "sareebubbly763/pmmsherpa-mcp",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "offensive-tarichagranulosa259/seo-data",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Vivavenetian310/open-source-launch-skill",
+      "files": 3,
+      "installables": 3,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 1,
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "batterfried-philosophy172/Agent-Startup-Skills",
+      "files": 9,
+      "installables": 9,
+      "risks": 5,
+      "high": 0,
+      "caution": 0,
+      "info": 5,
+      "kinds": {
+        "skill": 9
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "adlaiponderous700/claude-skill-cinematic-prompt",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "fredhead88/do-it",
+      "files": 7,
+      "installables": 5,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 5
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Analliseamicable382/bbc-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "flakey-caster542/superseo-skills",
+      "files": 11,
+      "installables": 11,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 11
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ssurmic/claude-investment-skills",
+      "files": 27,
+      "installables": 27,
+      "risks": 6,
+      "high": 0,
+      "caution": 0,
+      "info": 6,
+      "kinds": {
+        "skill": 25,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "felipedeso7za4444/scientific-thinking-general",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Ikramahmadmemon13/grant-thinking-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "martellevaliant19/grant-thinking-cn-biology",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "sator-imaging/suggest-skills",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Ocean1346/bigquery-expert",
+      "files": 5,
+      "installables": 5,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 5
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "magneticlineofforceplaymaker9843/shi-yigong-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Kara-lynnmacroeconomic2412/paper-fetch",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Selleparental3533/figshare-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "sublimate-toe9304/craftcms-claude-skills",
+      "files": 8,
+      "installables": 8,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "skill": 8
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Jonnyunimpeachable9417/skill-tongjincheng",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Georgiannebedded725/zenodo-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "texteditorscorpius2015/jinguyuan-dumpling-skill",
+      "files": 3,
+      "installables": 3,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "skill": 3
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Willettedivided5004/jamdesk-claude-plugin",
+      "files": 2,
+      "installables": 2,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "mcp": 1,
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "allans4635/memctx",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "adrianohenriqueuna-pixel/printkk-agent-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Einherjar99/bggg-skill-taotie",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "anitagraviti-sys/swarmvault",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "predictorvariabledeepcervicalvein703/llm-wiki-compiler",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "brushworkoilpressure365/oh-my-code",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "diffident-imperialdecree448/llm-wiki-compiler",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ggggrggr/claude-trader",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "noman3271/caveman",
+      "files": 26,
+      "installables": 11,
+      "risks": 11,
+      "high": 0,
+      "caution": 0,
+      "info": 11,
+      "kinds": {
+        "doc": 2,
+        "skill": 9
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "limited-grisaille833/claude-java-plugins",
+      "files": 26,
+      "installables": 26,
+      "risks": 8,
+      "high": 0,
+      "caution": 0,
+      "info": 8,
+      "kinds": {
+        "skill": 26
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "coreyunfastened552/claude-line-channel",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "mcp": 1,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ItsProGamer974/oh-my-codex",
+      "files": 69,
+      "installables": 69,
+      "risks": 30,
+      "high": 6,
+      "caution": 4,
+      "info": 20,
+      "kinds": {
+        "mcp": 1,
+        "skill": 68
+      },
+      "hosts": [],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Jonnyunimpeachable9417/skill-tongjincheng",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Georgiannebedded725/zenodo-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "texteditorscorpius2015/jinguyuan-dumpling-skill",
+      "files": 3,
+      "installables": 3,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "skill": 3
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Willettedivided5004/jamdesk-claude-plugin",
+      "files": 2,
+      "installables": 2,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "mcp": 1,
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "allans4635/memctx",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "adrianohenriqueuna-pixel/printkk-agent-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Einherjar99/bggg-skill-taotie",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "anitagraviti-sys/swarmvault",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "predictorvariabledeepcervicalvein703/llm-wiki-compiler",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "brushworkoilpressure365/oh-my-code",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "diffident-imperialdecree448/llm-wiki-compiler",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ggggrggr/claude-trader",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "noman3271/caveman",
+      "files": 26,
+      "installables": 11,
+      "risks": 11,
+      "high": 0,
+      "caution": 0,
+      "info": 11,
+      "kinds": {
+        "doc": 2,
+        "skill": 9
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "limited-grisaille833/claude-java-plugins",
+      "files": 26,
+      "installables": 26,
+      "risks": 8,
+      "high": 0,
+      "caution": 0,
+      "info": 8,
+      "kinds": {
+        "skill": 26
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "coreyunfastened552/claude-line-channel",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "mcp": 1,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ItsProGamer974/oh-my-codex",
+      "files": 69,
+      "installables": 69,
+      "risks": 30,
+      "high": 6,
+      "caution": 4,
+      "info": 20,
+      "kinds": {
+        "mcp": 1,
+        "skill": 68
+      },
+      "hosts": [],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Liquidnitrogenmaenad512/micro-skills",
+      "files": 3,
+      "installables": 3,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 3
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "arch3rPro/ark-space",
+      "files": 43,
+      "installables": 26,
+      "risks": 16,
+      "high": 0,
+      "caution": 0,
+      "info": 16,
+      "kinds": {
+        "doc": 2,
+        "skill": 24
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "seductive-bercy787/learn-from-claudecode",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Out-bloodspavin173/openalex-skill",
+      "files": 1,
+      "installables": 1,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "afiabatool067-png/mcpx",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Zeldr6422/claude-code-rebuilt",
+      "files": 25,
+      "installables": 2,
+      "risks": 6,
+      "high": 1,
+      "caution": 0,
+      "info": 5,
+      "kinds": {
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "philberthandson333/codex-skill-ai-agent-workflow",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "reasonless-throne486/sast-skills",
+      "files": 32,
+      "installables": 32,
+      "risks": 50,
+      "high": 0,
+      "caution": 8,
+      "info": 42,
+      "kinds": {
+        "skill": 32
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "carolafortified787/codex-plugin-cc",
+      "files": 3,
+      "installables": 3,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 3
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Zhonghao1995/agentic-swmm-workflow",
+      "files": 81,
+      "installables": 14,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "skill": 14
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Synchronic-leafbud824/skill-vault",
+      "files": 1,
+      "installables": 1,
+      "risks": 4,
+      "high": 2,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Daisybastioned440/lite-research-agents",
+      "files": 12,
+      "installables": 9,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "doc": 2,
+        "skill": 7
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Anserinaecrotalariasagitallis995/context-packet",
+      "files": 3,
+      "installables": 1,
+      "risks": 1,
+      "high": 1,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ardellashuddery616/modularity",
+      "files": 4,
+      "installables": 4,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 4
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "christim427-rgb/ios-agent-skills",
+      "files": 15,
+      "installables": 13,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "doc": 1,
+        "skill": 12
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "soothing-carport96/anti-ai-slop-writing",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "prone-dc302/AlterLab-FC-Skills",
+      "files": 73,
+      "installables": 73,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "doc": 1,
+        "skill": 72
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "marcinfinitesimal533/Claude-skills-for-Computational-Designers",
+      "files": 25,
+      "installables": 18,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "skill": 18
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "3dcom2711/thrunt-god",
+      "files": 57,
+      "installables": 57,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "skill": 57
+      },
+      "hosts": [
+        "copilot"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "SanjithBolloju18/qiushi-skill",
+      "files": 11,
+      "installables": 11,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 11
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ninnettesudanese653/claude-plugins",
+      "files": 23,
+      "installables": 23,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "mcp": 4,
+        "skill": 19
+      },
+      "hosts": [],
+      "activeCapabilities": 4,
+      "hasAgentSetup": true
+    }
+  ],
+  "errorsDetail": []
+}

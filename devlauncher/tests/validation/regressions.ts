@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
+import { resolveBestDetectionTarget } from "../../apps/desktop/src/main/services/detector-service.js";
+
+function mkdirp(p: string): void {
+  fs.mkdirSync(p, { recursive: true });
+}
+
+function writeJson(p: string, value: unknown): void {
+  fs.writeFileSync(p, JSON.stringify(value, null, 2));
+}
+
+function withTempDir<T>(prefix: string, fn: (dir: string) => Promise<T> | T): Promise<T> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const finalize = () => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  try {
+    const result = fn(dir);
+    return Promise.resolve(result).finally(finalize);
+  } catch (error) {
+    finalize();
+    throw error;
+  }
+}
+
+async function testClassifierMarksFrameworkWorkspaceAsMonorepo(): Promise<void> {
+  await withTempDir("rmr-classify-workspace-", (dir) => {
+    mkdirp(path.join(dir, "packages", "core"));
+    fs.writeFileSync(path.join(dir, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+    writeJson(path.join(dir, "package.json"), {
+      name: "nextra-monorepo",
+      private: true,
+      scripts: {
+        dev: "pnpm --filter docs dev",
+      },
+      workspaces: ["packages/*"],
+    });
+    writeJson(path.join(dir, "packages", "core", "package.json"), {
+      name: "@acme/core",
+      version: "1.0.0",
+    });
+
+    const result = classifyProject(dir);
+    assert.equal(result.type, "monorepo");
+  });
+}
+
+async function testClassifierMarksFrameworkSourcePackageAsLibrary(): Promise<void> {
+  await withTempDir("rmr-classify-library-", (dir) => {
+    mkdirp(path.join(dir, "examples"));
+    writeJson(path.join(dir, "package.json"), {
+      name: "hono",
+      version: "1.0.0",
+      private: false,
+      exports: "./src/index.ts",
+      scripts: {
+        dev: "tsx scripts/dev.ts",
+      },
+    });
+
+    const result = classifyProject(dir);
+    assert.equal(result.type, "library");
+  });
+}
+
+async function testResolvePrefersRootOverBenchmarkApp(): Promise<void> {
+  await withTempDir("rmr-detect-root-", async (dir) => {
+    mkdirp(path.join(dir, "benchmarks", "handle-event"));
+    writeJson(path.join(dir, "package.json"), {
+      name: "hono",
+      version: "1.0.0",
+      private: false,
+      exports: "./src/index.ts",
+    });
+    writeJson(path.join(dir, "benchmarks", "handle-event", "package.json"), {
+      name: "handle-event-bench",
+      private: true,
+      scripts: {
+        dev: "vite",
+      },
+    });
+
+    const resolved = await resolveBestDetectionTarget(dir);
+    assert.ok(resolved);
+    assert.equal(path.normalize(resolved.projectPath), path.normalize(dir));
+  });
+}
+
+async function testResolveHonorsPreferredSubdirectory(): Promise<void> {
+  await withTempDir("rmr-detect-preferred-", async (dir) => {
+    mkdirp(path.join(dir, "apps", "docs"));
+    writeJson(path.join(dir, "package.json"), {
+      name: "repo-root",
+      private: true,
+      scripts: {
+        dev: "turbo dev",
+      },
+      workspaces: ["apps/*"],
+    });
+    fs.writeFileSync(path.join(dir, "pnpm-workspace.yaml"), "packages:\n  - apps/*\n");
+    writeJson(path.join(dir, "apps", "docs", "package.json"), {
+      name: "docs-app",
+      private: true,
+      scripts: {
+        dev: "next dev",
+      },
+    });
+
+    const resolved = await resolveBestDetectionTarget(dir, {
+      preferredSubdirectory: "apps/docs",
+    });
+    assert.ok(resolved);
+    assert.equal(
+      path.normalize(resolved.projectPath),
+      path.normalize(path.join(dir, "apps", "docs")),
+    );
+  });
+}
+
+function parseWorkspacePrefix(output: string): string | null {
+  for (const line of output.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as { workspacePrefix?: unknown };
+      if (typeof parsed.workspacePrefix === "string") {
+        return parsed.workspacePrefix;
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+async function testPnpmIgnoreWorkspaceFlagAvoidsParentWorkspace(): Promise<void> {
+  await withTempDir("rmr-pnpm-workspace-", (dir) => {
+    const child = path.join(dir, "child-app");
+    mkdirp(child);
+    writeJson(path.join(dir, "package.json"), {
+      name: "workspace-root",
+      private: true,
+    });
+    fs.writeFileSync(path.join(dir, "pnpm-workspace.yaml"), "packages:\n  - child-app\n");
+    writeJson(path.join(child, "package.json"), {
+      name: "child-app",
+      private: true,
+    });
+
+    const withoutIgnore = spawnSync(
+      "pnpm",
+      ["install", "--reporter", "ndjson"],
+      {
+        cwd: child,
+        encoding: "utf8",
+        shell: process.platform === "win32",
+      },
+    );
+    assert.equal(withoutIgnore.status, 0, withoutIgnore.stderr || withoutIgnore.stdout);
+    const withoutPrefix = parseWorkspacePrefix(
+      `${withoutIgnore.stdout}\n${withoutIgnore.stderr}`,
+    );
+    assert.equal(path.normalize(withoutPrefix ?? ""), path.normalize(dir));
+
+    const withIgnore = spawnSync(
+      "pnpm",
+      ["--ignore-workspace", "install", "--reporter", "ndjson"],
+      {
+        cwd: child,
+        encoding: "utf8",
+        shell: process.platform === "win32",
+      },
+    );
+    assert.equal(withIgnore.status, 0, withIgnore.stderr || withIgnore.stdout);
+    const withPrefix = parseWorkspacePrefix(
+      `${withIgnore.stdout}\n${withIgnore.stderr}`,
+    );
+    assert.notEqual(path.normalize(withPrefix ?? ""), path.normalize(dir));
+  });
+}
+
+const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
+  {
+    name: "classifier: framework workspace roots stay monorepo",
+    fn: testClassifierMarksFrameworkWorkspaceAsMonorepo,
+  },
+  {
+    name: "classifier: framework source packages stay library",
+    fn: testClassifierMarksFrameworkSourcePackageAsLibrary,
+  },
+  {
+    name: "resolver: root beats benchmark/example subtree",
+    fn: testResolvePrefersRootOverBenchmarkApp,
+  },
+  {
+    name: "resolver: preferred subdirectory still wins",
+    fn: testResolveHonorsPreferredSubdirectory,
+  },
+  {
+    name: "pnpm: --ignore-workspace avoids parent workspace capture",
+    fn: testPnpmIgnoreWorkspaceFlagAvoidsParentWorkspace,
+  },
+];
+
+let failures = 0;
+for (const test of TESTS) {
+  try {
+    await test.fn();
+    console.log(`PASS ${test.name}`);
+  } catch (error) {
+    failures += 1;
+    const message = error instanceof Error ? error.stack ?? error.message : String(error);
+    console.error(`FAIL ${test.name}`);
+    console.error(message);
+  }
+}
+
+if (failures > 0) {
+  process.exitCode = 1;
+} else {
+  console.log(`All ${TESTS.length} regression tests passed.`);
+}

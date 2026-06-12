@@ -1,0 +1,6 @@
+[
+  {"url":"https://github.com/dockersamples/example-voting-app","slug":"docker-example-voting","tier":"D-docker","expectedClassification":"app","shouldLaunch":false,"needsDocker":true,"notes":"Classic multi-service compose sample."},
+  {"url":"https://github.com/docker/awesome-compose","slug":"awesome-compose","tier":"D-docker","expectedClassification":"library","shouldLaunch":false,"needsDocker":true,"notes":"Compose recipes index."},
+  {"url":"https://github.com/n8n-io/n8n","slug":"n8n","tier":"D-docker","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Workflow engine monorepo."},
+  {"url":"https://github.com/appwrite/appwrite","slug":"appwrite","tier":"D-docker","expectedClassification":"app","shouldLaunch":false,"needsDocker":true,"notes":"BaaS; Docker-heavy."}
+]

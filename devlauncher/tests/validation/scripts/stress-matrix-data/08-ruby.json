@@ -1,0 +1,6 @@
+[
+  {"url":"https://github.com/learnenough/sample_app_6th_ed","slug":"rails-tutorial-sample","tier":"D-ruby","expectedFramework":"Rails","expectedClassification":"app","shouldLaunch":false,"notes":"Rails Tutorial 6th ed sample (public mirror); may need DB/gems."},
+  {"url":"https://github.com/sinatra/sinatra","slug":"sinatra","tier":"D-ruby","expectedFramework":"Sinatra","expectedClassification":"library","shouldLaunch":false,"notes":"Sinatra framework source."},
+  {"url":"https://github.com/hanami/hanami","slug":"hanami","tier":"D-ruby","expectedFramework":"Hanami","expectedClassification":"library","shouldLaunch":false,"notes":"Hanami framework."},
+  {"url":"https://github.com/rack/rack","slug":"rack","tier":"D-ruby","expectedFramework":"Rack","expectedClassification":"library","shouldLaunch":false,"notes":"Rack spec implementation."}
+]

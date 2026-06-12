@@ -1,0 +1,8 @@
+[
+  {"url":"https://github.com/gin-gonic/examples","slug":"gin-examples","tier":"D-go","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Gin examples collection."},
+  {"url":"https://github.com/gofiber/recipes","slug":"fiber-recipes","tier":"D-go","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Fiber recipes."},
+  {"url":"https://github.com/labstack/echo","slug":"echo","tier":"D-go","expectedClassification":"library","shouldLaunch":false,"notes":"Echo framework."},
+  {"url":"https://github.com/go-chi/chi","slug":"chi","tier":"D-go","expectedClassification":"library","shouldLaunch":false,"notes":"Chi router."},
+  {"url":"https://github.com/eddycjy/go-gin-example","slug":"go-gin-example","tier":"D-go","expectedFramework":"Gin","expectedClassification":"app","shouldLaunch":false,"notes":"Blog example; often needs MySQL — conservative shouldLaunch."},
+  {"url":"https://github.com/mattermost/mattermost","slug":"mattermost","tier":"D-go","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Large Go monorepo."}
+]

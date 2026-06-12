@@ -1,0 +1,7 @@
+[
+  {"url":"https://github.com/dotnet/aspnetcore","slug":"aspnetcore","tier":"D-dotnet","expectedClassification":"monorepo","shouldLaunch":false,"notes":"ASP.NET Core source."},
+  {"url":"https://github.com/jasontaylordev/CleanArchitecture","slug":"clean-architecture","tier":"D-dotnet","expectedClassification":"app","shouldLaunch":false,"needsDocker":true,"notes":"Clean architecture template; DB."},
+  {"url":"https://github.com/ardalis/CleanArchitecture","slug":"ardalis-clean-arch","tier":"D-dotnet","expectedClassification":"app","shouldLaunch":false,"notes":".NET clean architecture sample."},
+  {"url":"https://github.com/dotnet/wpf","slug":"wpf","tier":"D-dotnet","expectedClassification":"library","shouldLaunch":false,"runtimeModeHint":"process","notes":"WPF source; desktop process class."},
+  {"url":"https://github.com/dotnet/winforms","slug":"winforms","tier":"D-dotnet","expectedClassification":"library","shouldLaunch":false,"runtimeModeHint":"process","notes":"WinForms source; desktop process class."}
+]

@@ -1,0 +1,7 @@
+[
+  {"url":"https://github.com/tokio-rs/axum","slug":"axum","tier":"D-rust","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Axum framework source."},
+  {"url":"https://github.com/actix/actix-web","slug":"actix-web","tier":"D-rust","expectedClassification":"library","shouldLaunch":false,"notes":"Actix web."},
+  {"url":"https://github.com/SergioBenitez/Rocket","slug":"rocket","tier":"D-rust","expectedFramework":"Rocket","expectedClassification":"library","shouldLaunch":false,"notes":"Rocket framework."},
+  {"url":"https://github.com/nickel-org/nickel.rs","slug":"nickel-rs","tier":"D-rust","expectedClassification":"library","shouldLaunch":false,"notes":"Nickel (legacy) web crate."},
+  {"url":"https://github.com/BurntSushi/ripgrep","slug":"ripgrep","tier":"D-rust","expectedClassification":"library","shouldLaunch":false,"runtimeModeHint":"task","notes":"CLI Rust; task-style build if probed."}
+]

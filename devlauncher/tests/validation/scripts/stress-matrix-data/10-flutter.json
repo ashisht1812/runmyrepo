@@ -1,0 +1,5 @@
+[
+  {"url":"https://github.com/flutter/samples","slug":"flutter-samples","tier":"D-flutter","expectedClassification":"monorepo","shouldLaunch":false,"runtimeModeHint":"task","notes":"Official samples monorepo; Flutter SDK prereq."},
+  {"url":"https://github.com/flutter/gallery","slug":"flutter-gallery","tier":"D-flutter","expectedClassification":"app","shouldLaunch":false,"runtimeModeHint":"task","notes":"Gallery app; large checkout."},
+  {"url":"https://github.com/flutter/codelabs","slug":"flutter-codelabs","tier":"D-flutter","expectedClassification":"monorepo","shouldLaunch":false,"runtimeModeHint":"task","notes":"Codelabs monorepo; task-style tooling."}
+]

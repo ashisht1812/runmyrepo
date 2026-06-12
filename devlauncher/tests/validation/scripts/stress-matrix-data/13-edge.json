@@ -1,0 +1,4 @@
+[
+  {"url":"https://github.com/nonexistent-user-12345/fake-repo","slug":"fake-repo","tier":"D-edge","expectedClassification":"unknown","shouldLaunch":false,"notes":"MUST fail with clean repo-not-found."},
+  {"url":"https://github.com/sindresorhus/awesome","slug":"awesome","tier":"D-edge","expectedClassification":"unknown","shouldLaunch":false,"notes":"Curated list; unknown classification."}
+]

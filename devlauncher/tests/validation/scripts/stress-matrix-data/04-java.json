@@ -1,0 +1,10 @@
+[
+  {"url":"https://github.com/spring-projects/spring-petclinic","slug":"spring-petclinic","tier":"D-java","expectedFramework":"Spring Boot","expectedClassification":"app","shouldLaunch":true,"showcase":true,"expectedPort":8080,"notes":"Maven Spring Petclinic."},
+  {"url":"https://github.com/spring-guides/gs-spring-boot","slug":"gs-spring-boot","tier":"D-java","expectedFramework":"Spring Boot","expectedClassification":"app","shouldLaunch":true,"showcase":true,"expectedPort":8080,"notes":"Getting started guide."},
+  {"url":"https://github.com/spring-guides/gs-rest-service","slug":"gs-rest-service","tier":"D-java","expectedFramework":"Spring Boot","expectedClassification":"app","shouldLaunch":true,"expectedPort":8080,"notes":"REST service sample (Gradle/Maven layout)."},
+  {"url":"https://github.com/quarkusio/quarkus-quickstarts","slug":"quarkus-quickstarts","tier":"D-java","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Multiple Quarkus examples."},
+  {"url":"https://github.com/micronaut-projects/micronaut-core","slug":"micronaut-core","tier":"D-java","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Micronaut framework source."},
+  {"url":"https://github.com/iluwatar/java-design-patterns","slug":"java-design-patterns","tier":"D-java","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Pattern catalog."},
+  {"url":"https://github.com/ktorio/ktor","slug":"ktor","tier":"D-java","expectedFramework":"Ktor","expectedClassification":"library","shouldLaunch":false,"notes":"Ktor framework source."},
+  {"url":"https://github.com/spring-projects/spring-boot","slug":"spring-boot","tier":"D-java","expectedFramework":"Spring Boot","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Spring Boot source tree."}
+]

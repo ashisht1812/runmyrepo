@@ -1,0 +1,1503 @@
+{
+  "mode": "search",
+  "generatedAt": "2026-06-07T06:58:19.201Z",
+  "authenticated": true,
+  "total": 175,
+  "ok": 175,
+  "errors": 0,
+  "agentSetupCount": 79,
+  "agentSetupPct": 45.1,
+  "riskAmongAgentCount": 55,
+  "riskAmongAgentPct": 69.6,
+  "highRiskAmongAgentCount": 15,
+  "highRiskAmongAgentPct": 19,
+  "agentRepos": [
+    {
+      "ok": true,
+      "source": "Xpra-org/xpra",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "home-assistant/frontend",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "generalaction/emdash",
+      "files": 13,
+      "installables": 3,
+      "risks": 4,
+      "high": 1,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "config": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "zsviczian/obsidian-excalidraw-plugin",
+      "files": 1,
+      "installables": 1,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "chenhg5/cc-connect",
+      "files": 3,
+      "installables": 2,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "openchamber/openchamber",
+      "files": 9,
+      "installables": 7,
+      "risks": 4,
+      "high": 0,
+      "caution": 1,
+      "info": 3,
+      "kinds": {
+        "skill": 6,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "paperclipai/paperclip",
+      "files": 37,
+      "installables": 36,
+      "risks": 21,
+      "high": 2,
+      "caution": 1,
+      "info": 18,
+      "kinds": {
+        "skill": 35,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ryokun6/ryos",
+      "files": 5,
+      "installables": 5,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 4,
+        "doc": 1
+      },
+      "hosts": [
+        "cursor"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "connectbot/connectbot",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "rolldown/rolldown",
+      "files": 5,
+      "installables": 3,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "skill": 2,
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "OpenHands/OpenHands",
+      "files": 4,
+      "installables": 4,
+      "risks": 5,
+      "high": 0,
+      "caution": 0,
+      "info": 5,
+      "kinds": {
+        "skill": 3,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "DataflareApp/dataflare",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "BenedictKing/ccx",
+      "files": 7,
+      "installables": 7,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "skill": 5,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Mic92/dotfiles",
+      "files": 18,
+      "installables": 18,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "agent": 4,
+        "command": 3,
+        "hook": 1,
+        "config": 1,
+        "skill": 9
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "openclaw/openclaw",
+      "files": 120,
+      "installables": 88,
+      "risks": 65,
+      "high": 3,
+      "caution": 3,
+      "info": 59,
+      "kinds": {
+        "skill": 86,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "supabase/supabase",
+      "files": 19,
+      "installables": 17,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 12,
+        "config": 1,
+        "rules": 3,
+        "mcp": 1
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "telepresenceio/telepresence",
+      "files": 16,
+      "installables": 12,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 6,
+        "agent": 2,
+        "config": 1,
+        "mcp": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "XingYu-Zhong/DeepSeek-GUI",
+      "files": 14,
+      "installables": 12,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 12
+      },
+      "hosts": [
+        "claude",
+        "codex",
+        "cursor"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Automattic/wordpress-activitypub",
+      "files": 26,
+      "installables": 26,
+      "risks": 7,
+      "high": 0,
+      "caution": 1,
+      "info": 6,
+      "kinds": {
+        "skill": 16,
+        "agent": 7,
+        "config": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "worldwonderer/oh-story-claudecode",
+      "files": 34,
+      "installables": 13,
+      "risks": 7,
+      "high": 0,
+      "caution": 3,
+      "info": 4,
+      "kinds": {
+        "skill": 13
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "neomjs/neo",
+      "files": 35,
+      "installables": 31,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 30,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "MatrixAges/polywise",
+      "files": 25,
+      "installables": 22,
+      "risks": 2,
+      "high": 0,
+      "caution": 2,
+      "info": 0,
+      "kinds": {
+        "skill": 21,
+        "doc": 1
+      },
+      "hosts": [
+        "codex",
+        "opencode"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Wox-launcher/Wox",
+      "files": 12,
+      "installables": 5,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 4,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "erigontech/erigon",
+      "files": 29,
+      "installables": 29,
+      "risks": 13,
+      "high": 8,
+      "caution": 0,
+      "info": 5,
+      "kinds": {
+        "config": 1,
+        "skill": 26,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "facebookincubator/velox",
+      "files": 4,
+      "installables": 4,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 4
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "facebookincubator/nimble",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "bjw-s-labs/home-ops",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "manaflow-ai/cmux",
+      "files": 28,
+      "installables": 17,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "command": 6,
+        "rules": 1,
+        "doc": 2,
+        "skill": 8
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "jaywcjlove/awesome-swift-macos-apps",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [
+        "codex"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "NVIDIA/NemoClaw",
+      "files": 78,
+      "installables": 38,
+      "risks": 37,
+      "high": 4,
+      "caution": 2,
+      "info": 31,
+      "kinds": {
+        "skill": 36,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "quartznet/quartznet",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 1,
+      "info": 0,
+      "kinds": {
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "a5c-ai/babysitter",
+      "files": 120,
+      "installables": 119,
+      "risks": 16,
+      "high": 0,
+      "caution": 1,
+      "info": 15,
+      "kinds": {
+        "agent": 2,
+        "config": 9,
+        "skill": 106,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "callstack/agent-device",
+      "files": 3,
+      "installables": 3,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 1,
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Wei-Shaw/sub2api",
+      "files": 3,
+      "installables": 1,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "steipete/CodexBar",
+      "files": 5,
+      "installables": 3,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 2,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Skyvern-AI/skyvern",
+      "files": 23,
+      "installables": 9,
+      "risks": 14,
+      "high": 0,
+      "caution": 0,
+      "info": 14,
+      "kinds": {
+        "skill": 7,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "BerriAI/litellm",
+      "files": 19,
+      "installables": 6,
+      "risks": 6,
+      "high": 1,
+      "caution": 0,
+      "info": 5,
+      "kinds": {
+        "doc": 2,
+        "skill": 4
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "PostHog/posthog-foss",
+      "files": 120,
+      "installables": 104,
+      "risks": 29,
+      "high": 1,
+      "caution": 2,
+      "info": 26,
+      "kinds": {
+        "skill": 85,
+        "agent": 7,
+        "command": 1,
+        "hook": 4,
+        "config": 1,
+        "rules": 3,
+        "mcp": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 5,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "FastLED/FastLED",
+      "files": 58,
+      "installables": 55,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "agent": 16,
+        "command": 11,
+        "config": 1,
+        "skill": 25,
+        "mcp": 1,
+        "doc": 1
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "PostHog/posthog",
+      "files": 120,
+      "installables": 104,
+      "risks": 29,
+      "high": 1,
+      "caution": 2,
+      "info": 26,
+      "kinds": {
+        "skill": 85,
+        "agent": 7,
+        "command": 1,
+        "hook": 4,
+        "config": 1,
+        "rules": 3,
+        "mcp": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 5,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "facebookincubator/velox",
+      "files": 4,
+      "installables": 4,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 4
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "facebookincubator/nimble",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "bjw-s-labs/home-ops",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 1,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "manaflow-ai/cmux",
+      "files": 28,
+      "installables": 17,
+      "risks": 4,
+      "high": 0,
+      "caution": 0,
+      "info": 4,
+      "kinds": {
+        "command": 6,
+        "rules": 1,
+        "doc": 2,
+        "skill": 8
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "jaywcjlove/awesome-swift-macos-apps",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [
+        "codex"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "NVIDIA/NemoClaw",
+      "files": 78,
+      "installables": 38,
+      "risks": 37,
+      "high": 4,
+      "caution": 2,
+      "info": 31,
+      "kinds": {
+        "skill": 36,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "quartznet/quartznet",
+      "files": 2,
+      "installables": 2,
+      "risks": 1,
+      "high": 0,
+      "caution": 1,
+      "info": 0,
+      "kinds": {
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "a5c-ai/babysitter",
+      "files": 120,
+      "installables": 119,
+      "risks": 16,
+      "high": 0,
+      "caution": 1,
+      "info": 15,
+      "kinds": {
+        "agent": 2,
+        "config": 9,
+        "skill": 106,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "callstack/agent-device",
+      "files": 3,
+      "installables": 3,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 1,
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Wei-Shaw/sub2api",
+      "files": 3,
+      "installables": 1,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "steipete/CodexBar",
+      "files": 5,
+      "installables": 3,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 2,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "Skyvern-AI/skyvern",
+      "files": 23,
+      "installables": 9,
+      "risks": 14,
+      "high": 0,
+      "caution": 0,
+      "info": 14,
+      "kinds": {
+        "skill": 7,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "BerriAI/litellm",
+      "files": 19,
+      "installables": 6,
+      "risks": 6,
+      "high": 1,
+      "caution": 0,
+      "info": 5,
+      "kinds": {
+        "doc": 2,
+        "skill": 4
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "PostHog/posthog-foss",
+      "files": 120,
+      "installables": 104,
+      "risks": 29,
+      "high": 1,
+      "caution": 2,
+      "info": 26,
+      "kinds": {
+        "skill": 85,
+        "agent": 7,
+        "command": 1,
+        "hook": 4,
+        "config": 1,
+        "rules": 3,
+        "mcp": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 5,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "FastLED/FastLED",
+      "files": 58,
+      "installables": 55,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "agent": 16,
+        "command": 11,
+        "config": 1,
+        "skill": 25,
+        "mcp": 1,
+        "doc": 1
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "PostHog/posthog",
+      "files": 120,
+      "installables": 104,
+      "risks": 29,
+      "high": 1,
+      "caution": 2,
+      "info": 26,
+      "kinds": {
+        "skill": 85,
+        "agent": 7,
+        "command": 1,
+        "hook": 4,
+        "config": 1,
+        "rules": 3,
+        "mcp": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude",
+        "cursor"
+      ],
+      "activeCapabilities": 5,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "vlang/v",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "dromara/skyeye",
+      "files": 8,
+      "installables": 8,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "rules": 8
+      },
+      "hosts": [
+        "cursor"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "open-pencil/open-pencil",
+      "files": 1,
+      "installables": 1,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "weizhiqiang1995/erp-pro",
+      "files": 8,
+      "installables": 8,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "rules": 8
+      },
+      "hosts": [
+        "cursor"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "nexu-io/open-design",
+      "files": 120,
+      "installables": 108,
+      "risks": 20,
+      "high": 2,
+      "caution": 0,
+      "info": 18,
+      "kinds": {
+        "command": 1,
+        "skill": 105,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "karanhudia/borg-ui",
+      "files": 8,
+      "installables": 7,
+      "risks": 2,
+      "high": 1,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "skill": 6,
+        "doc": 1
+      },
+      "hosts": [
+        "claude",
+        "codex"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "lingdojo/kana-dojo",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "gitbutlerapp/gitbutler",
+      "files": 4,
+      "installables": 4,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2,
+        "skill": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "dragonflydb/dragonfly",
+      "files": 5,
+      "installables": 5,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "hook": 1,
+        "config": 1,
+        "skill": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 1,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "sebastienros/jint",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "rustfs/rustfs",
+      "files": 12,
+      "installables": 7,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 6,
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "loro-dev/loro",
+      "files": 4,
+      "installables": 3,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1,
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "SubtitleEdit/subtitleedit",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 1
+      },
+      "hosts": [
+        "copilot"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "AlphaGPU/leetgpu-challenges",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "tiann/KernelSU",
+      "files": 1,
+      "installables": 1,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "kucherenko/jscpd",
+      "files": 2,
+      "installables": 2,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "skill": 2
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "shakacode/react_on_rails",
+      "files": 16,
+      "installables": 16,
+      "risks": 9,
+      "high": 1,
+      "caution": 0,
+      "info": 8,
+      "kinds": {
+        "skill": 10,
+        "agent": 1,
+        "hook": 2,
+        "config": 1,
+        "doc": 2
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 2,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "arcsin1/oh-my-ppt",
+      "files": 14,
+      "installables": 5,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2,
+        "skill": 3
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "InsForge/InsForge",
+      "files": 19,
+      "installables": 19,
+      "risks": 3,
+      "high": 0,
+      "caution": 0,
+      "info": 3,
+      "kinds": {
+        "skill": 19
+      },
+      "hosts": [
+        "claude",
+        "codex"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "steipete/RepoBar",
+      "files": 1,
+      "installables": 1,
+      "risks": 2,
+      "high": 0,
+      "caution": 0,
+      "info": 2,
+      "kinds": {
+        "doc": 1
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "ggml-org/llama.cpp",
+      "files": 3,
+      "installables": 3,
+      "risks": 0,
+      "high": 0,
+      "caution": 0,
+      "info": 0,
+      "kinds": {
+        "doc": 2,
+        "skill": 1
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "stablyai/orca",
+      "files": 10,
+      "installables": 5,
+      "risks": 1,
+      "high": 0,
+      "caution": 0,
+      "info": 1,
+      "kinds": {
+        "doc": 2,
+        "skill": 3
+      },
+      "hosts": [
+        "claude"
+      ],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    },
+    {
+      "ok": true,
+      "source": "shiaho777/web-to-app",
+      "files": 24,
+      "installables": 20,
+      "risks": 4,
+      "high": 0,
+      "caution": 1,
+      "info": 3,
+      "kinds": {
+        "skill": 20
+      },
+      "hosts": [],
+      "activeCapabilities": 0,
+      "hasAgentSetup": true
+    }
+  ],
+  "errorsDetail": []
+}

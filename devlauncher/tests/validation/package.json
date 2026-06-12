@@ -1,0 +1,16 @@
+{
+  "name": "runmyrepo-validation",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "tsx": "./tsx.js"
+  },
+  "scripts": {
+    "test": "tsx runner.ts",
+    "replay-results": "tsx runner.ts",
+    "test:regressions": "tsx regressions.ts"
+  },
+  "devDependencies": {
+    "tsx": "4.21.0"
+  }
+}

@@ -1,0 +1,10 @@
+[
+  {"url":"https://github.com/expressjs/express","slug":"express","tier":"D-library","expectedClassification":"library","shouldLaunch":false,"notes":"Express source."},
+  {"url":"https://github.com/fastify/fastify","slug":"fastify","tier":"D-library","expectedClassification":"library","shouldLaunch":false,"notes":"Fastify source."},
+  {"url":"https://github.com/honojs/hono","slug":"hono","tier":"D-library","expectedClassification":"library","shouldLaunch":false,"notes":"Hono framework."},
+  {"url":"https://github.com/pallets/flask","slug":"flask","tier":"D-library","expectedClassification":"library","shouldLaunch":false,"notes":"Flask source."},
+  {"url":"https://github.com/django/django","slug":"django","tier":"D-library","expectedClassification":"library","shouldLaunch":false,"notes":"Django source."},
+  {"url":"https://github.com/gin-gonic/gin","slug":"gin","tier":"D-library","expectedClassification":"library","shouldLaunch":false,"notes":"Gin source."},
+  {"url":"https://github.com/mui/material-ui","slug":"mui-material-ui","tier":"D-library","expectedClassification":"monorepo","shouldLaunch":false,"notes":"MUI monorepo."},
+  {"url":"https://github.com/vercel/next.js","slug":"nextjs","tier":"D-library","expectedFramework":"Next.js","expectedClassification":"monorepo","shouldLaunch":false,"notes":"Next.js source."}
+]

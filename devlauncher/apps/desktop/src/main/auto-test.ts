@@ -203,7 +203,13 @@ type RepoResult = {
   category?: string;
   expect?: "full_launch" | "clone_setup";
   status: "PASS" | "FAIL";
-  phase: "clone" | "setup" | "launch" | "skip_monorepo" | "unknown";
+  phase:
+    | "clone"
+    | "setup"
+    | "launch"
+    | "clone_setup"
+    | "skip_monorepo"
+    | "unknown";
   detail?: string;
   error?: string;
   matrixGap?: string;
@@ -739,6 +745,31 @@ async function runRepo(url: string): Promise<RepoResult> {
       }
     }
 
+    if (meta?.expect === "clone_setup") {
+      const setupStart = nowMs();
+      const plan = await analyzeSetup(projectId);
+      setupMs = elapsedMs(setupStart);
+      if (!plan) {
+        throw new Error("Setup plan was null after clone");
+      }
+      persistSetupPlanResult(projectId, planHasFailingRequiredSteps(plan));
+      return {
+        url,
+        category: meta.category,
+        expect: meta.expect,
+        status: "PASS",
+        phase: "clone_setup",
+        detail: `clone_setup expectation satisfied (${plan.classification?.type ?? "unknown"} classification)`,
+        projectPath: project?.path,
+        timingsMs: {
+          clone: cloneMs,
+          setup: setupMs,
+          launch: 0,
+          total: elapsedMs(totalStart),
+        },
+      };
+    }
+
     const setupStart = nowMs();
     const setupOutcome = await runFullSetupLikeRenderer(
       url,
@@ -1005,7 +1036,7 @@ function writeResults(results: RepoResult[]): void {
     const actual =
       r.status === "FAIL"
         ? "FAIL"
-        : r.phase === "skip_monorepo"
+        : r.phase === "skip_monorepo" || r.phase === "clone_setup"
           ? "clone_setup"
           : "full_launch";
     let gap = "-";
