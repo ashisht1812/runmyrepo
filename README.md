@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="devlauncher/apps/desktop/src/renderer/src/assets/runmyrepo-logo.png" alt="runmyrepo logo" width="96" />
+<img src="devlauncher/apps/desktop/src/renderer/src/assets/runmyrepo-logo.png" alt="runmyrepo logo" width="380" />
 
 # runmyrepo
 
