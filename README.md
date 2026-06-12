@@ -1,322 +1,113 @@
 # runmyrepo
 
-**Turn any GitHub repo into a running app in minutes** — especially repos that usually don’t “just run” from the README alone.
+**Paste a GitHub URL. Skip the README.**
 
-Independent personal project: I built this to spend less time fighting installs and more time in the code.
+runmyrepo is a Windows desktop app that turns repositories into running apps: it clones, detects the stack, installs dependencies, configures the environment, and launches — and tells you exactly what's blocking when it can't. Everything runs locally on your machine.
 
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5c6bc0?style=flat-square" alt="License MIT" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <a href="https://github.com/ashisht1812/runmyrepo/actions/workflows/ci.yml"><img src="https://github.com/ashisht1812/runmyrepo/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+</p>
+
+<!-- Demo GIF — uncomment once docs/images/demo.gif exists (see docs/images/):
 <p align="center">
   <img src="docs/images/demo.gif" alt="Demo: paste a GitHub URL, click Run, open the running app in the browser" width="720" />
 </p>
-
-*Add a short screen recording as [`docs/images/demo.gif`](docs/images/README.md). Until that file exists, GitHub may show a broken image — that’s expected.*
-
----
-
-## Quick start
-
-1. **Run the app** — from source: clone this repo, then `cd devlauncher` → `pnpm install` → `pnpm dev` (see **Quick start (development)** below). The desktop app lives under **`devlauncher/`** — a legacy directory name in this repo; it may be renamed in a future release. Installers: check [Releases](https://github.com/ashisht1812/runmyrepo/releases) when available.
-2. **Paste a GitHub URL**
-3. **Click Run** — watch logs, fix anything it flags, open in the browser when it’s ready
-
-Done.
-
-### Try it with
-
-* https://github.com/vercel/next.js
-* https://github.com/shadcn-ui/taxonomy
-
-Large monorepos can take a while; use a smaller sample first if you want a quick win.
-
-There is **no global `runmyrepo` CLI** yet — everything happens in the **desktop app**.
+-->
 
 ---
 
-## 🧭 How to use
+## Get it
 
-### Option 1 — Run any GitHub repo
+- **Installer** — download `runmyrepo-Setup-<version>.exe` from [Releases](https://github.com/ashisht1812/runmyrepo/releases). Windows 10/11, 64-bit.
+- **From source** — requires Node.js 18+ and pnpm 9:
 
-1. Open runmyrepo
-2. Paste a GitHub URL
-3. Click **Run this project**
-
-That’s it.
-
-runmyrepo will:
-
-* Clone the repo
-* Set it up
-* Start the app
+  ```bash
+  git clone https://github.com/ashisht1812/runmyrepo.git
+  cd runmyrepo/devlauncher
+  pnpm install
+  pnpm dev
+  ```
 
 ---
 
-### Option 2 — Use your local projects
+## How it works
 
-1. Open runmyrepo
-2. Add a folder (e.g. `C:\Projects`)
-3. Select a project from the list
-4. Click **Run**
+**Run a GitHub repo:** paste a URL → preview the setup plan (stack, dependencies, env, blockers) → click **Run**.
 
-runmyrepo will detect how to run it automatically.
+**Run your local projects:** add a folder like `E:\Projects` → runmyrepo scans it, detects how each project runs, and keeps a catalog with health, history, and one-click resume.
 
----
+Behind the button: clone → detect stack → install dependencies → configure environment → launch → detect port → open in browser. You see live logs the whole way, and if something is missing — a database, an env var, a toolchain — you get a named blocker with next steps instead of a silent hang.
 
-### Option 3 — Preview before running
-
-1. Paste a GitHub URL
-2. Review setup requirements
-3. See what’s missing (Node, env, etc.)
-4. Then click **Run**
+Start with a small app-style repo for a quick win; large monorepos work but take longer. There is no CLI yet — everything happens in the desktop app.
 
 ---
 
-### What you’ll see
+## What it won't do (by design)
 
-* **Live logs** while the app starts
-* **Detected port** (e.g. http://localhost:3000)
-* **Open in browser** button
-* **Clear errors** if something is missing
-
----
-
-### When something doesn’t run
-
-runmyrepo will tell you exactly why:
-
-* Missing Node / Python → shows install link
-* Missing env variables → highlights required values
-* Database required → marks as blocker
-
-Fix it → click **Re-scan** → run again
+- **Install database servers** (Postgres, MySQL, Mongo, Redis) — you'll see a blocker with guidance instead.
+- **Run OS-level installers** (Node, Python, JDK, Docker Desktop) — it detects, links, and re-checks after you install.
+- **Guess when it isn't safe** — if setup can't proceed safely, Run stays blocked with a reason. That's intentional.
 
 ---
 
-### First-time setup (one-time)
+## FAQ
 
-Make sure you have:
+**Windows says "unrecognized app" when I install. Is that normal?**
+Yes — the installer isn't code-signed yet. If you downloaded it from the official [Releases](https://github.com/ashisht1812/runmyrepo/releases) page, click *More info → Run anyway*. Each release lists the installer's SHA256 checksum so you can verify the file.
 
-* Git installed
-* Node.js (for most projects)
-* Python (for Python projects)
+**Is it safe to run a random repo from the internet?**
+Running any project's install scripts executes that project's code — that's true in a terminal and it's true here. runmyrepo shows you the setup plan *before* anything runs, never installs OS-level software, and blocks instead of guessing. Only run repos you'd be comfortable running manually. Details in [SECURITY.md](SECURITY.md).
 
-runmyrepo will guide you if anything is missing.
+**Does my code or data leave my machine?**
+No. Scanning, analysis, and the project catalog are all local (SQLite in your user folder). The only network calls go to GitHub: repo metadata for clone previews and the app-update check.
 
-## 😩 The problem
+**Do private repos work?**
+Yes — if git on your machine is already authenticated (e.g. Git Credential Manager), cloning works the same way it does in your terminal. runmyrepo never stores your credentials.
 
-You clone a repo and:
+**macOS or Linux?**
+Windows-only today. If you want another platform, say so in the issues — demand decides the order.
 
-* README is outdated
-* Dependencies fail
-* Environment variables are unclear
-* Nothing runs
-
-You spend hours figuring it out.
-
----
-
-## 🚀 The solution
-
-runmyrepo understands the project and gets it running.
-
-It handles setup automatically and tells you exactly what’s missing when it can’t.
+**A repo didn't run. Now what?**
+Check the blockers panel first — it usually names the missing piece. Still stuck? [Open an issue](https://github.com/ashisht1812/runmyrepo/issues) with the repo URL and what you saw. Failure reports are exactly the data that makes detection better.
 
 ---
 
-## 🧠 What makes it different
+## Development
 
-* **Aims at “hard” repos**
-  The goal isn’t only happy-path demos — it’s to shrink the gap between `git clone` and something actually running.
-
-* **Understands your repo**
-  Detects stack, structure, and how to run it
-
-* **Sets up what’s safe**
-  Installs dependencies and config automatically
-
-* **Tells you what’s missing**
-  No guessing: clear blockers, env hints, and links where it helps
-
----
-
-## 👨‍💻 Who this is for
-
-* Developers trying new GitHub projects
-* Engineers working with unfamiliar codebases
-* Teams onboarding into large repos
-
----
-
-## ⚙️ How it works
-
-**Flow:** GitHub URL or local folder → clone or scan → detect stack and structure → analyze setup (dependencies, env, prerequisites, blockers) → install and configure → run and detect port → track for resume later.
-
-Pipeline:
-
-1. Clone repo
-2. Detect stack (Node, Python, etc.)
-3. Analyze setup requirements
-4. Install dependencies
-5. Configure environment
-6. Run app
-
----
-
-## ⚠️ What we don’t do (yet)
-
-* Install databases (Postgres, Mongo, Redis, etc.)
-* Run OS-level installers (Node, Python, Docker)
-* Automatically handle private repos without auth
-
-If something is missing, we tell you clearly.
-
----
-
-## 🚀 Quick start (development)
-
-From the repository root, enter the app directory (still named **`devlauncher/`** here — legacy name; internal workspace packages remain `@devlauncher/*` until a planned rename):
+The app lives under [`devlauncher/`](devlauncher/) (legacy folder name; the workspace packages are `@devlauncher/*`):
 
 ```bash
 cd devlauncher
-pnpm install
-pnpm dev          # run the desktop app (Electron)
-pnpm build        # build for production
-pnpm preview      # run the built app
-pnpm package      # build Windows installer
+pnpm install      # also rebuilds better-sqlite3 for Electron
+pnpm dev          # run the desktop app
+pnpm build        # production build
+pnpm package      # Windows installer
 ```
-
-Requires:
-
-* Node.js 18+
-* pnpm 9
-
-Run these from **`devlauncher/`** (not only `apps/desktop/`) so the workspace **postinstall** (Electron rebuild for `better-sqlite3`) runs correctly.
-
-### Releases & website
-
-| What | URL |
-|------|-----|
-| Desktop app (this repo) | [github.com/ashisht1812/runmyrepo](https://github.com/ashisht1812/runmyrepo) |
-| Marketing / landing site source | [github.com/ashisht1812/run-it-now](https://github.com/ashisht1812/run-it-now) |
-
-**Publish a Windows build:** after `pnpm package`, the NSIS installer is under `devlauncher/apps/desktop/release/`. The artifact name is `runmyrepo-Setup-<version>.exe` (version comes from `devlauncher/apps/desktop/package.json`).
-
-**Create the GitHub release** on [ashisht1812/runmyrepo → Releases](https://github.com/ashisht1812/runmyrepo/releases), attach that `.exe`, then tag (e.g. `v0.1.0`).
-
-**Website download button** (e.g. on the Lovable site whose source is `run-it-now`): point to the latest-release asset by exact filename — for example, when the latest release ships `runmyrepo-Setup-0.1.0.exe`:
-
-`https://github.com/ashisht1812/runmyrepo/releases/latest/download/runmyrepo-Setup-0.1.0.exe`
-
-Update the version segment in that URL whenever you bump `apps/desktop/package.json` and upload a new installer. (Older instructions sometimes used the wrong org, e.g. `AshishT1122` — the correct owner is **`ashisht1812`**.)
-
-### Optional: GitHub Token
-
-To avoid GitHub API rate limits (60 requests/hour without a token):
-
-1. Create a [personal access token](https://github.com/settings/tokens) (no scopes needed for public repos)
-2. Create a `.env` file in the project root:
-
-```
-GITHUB_TOKEN=your_token_here
-```
-
-See `.env.example` for reference.
-
----
-
-## 🧩 Key features
-
-* Paste GitHub URL → Run
-* Setup preview before cloning
-* Automatic dependency installation
-* Environment detection
-* Resume projects with logs and health
-* Port detection and conflict resolution
-* SQLite-backed caching
-
----
-
-## 🏗 Repo structure
-
-The **runmyrepo** desktop app and its workspace are under **`devlauncher/`** (legacy folder name; may be renamed later). Repository root also holds top-level docs.
 
 ```
 devlauncher/
-  apps/desktop/           — Electron app (main + UI)
-  packages/shared/        — Models and shared logic
-  packages/detectors/     — Stack detection system
-  docs/                   — Architecture and system docs
-  examples/               — Example configs
-docs/
-  images/                 — Demo GIF (see README inside)
-  seed-issues.md          — Suggested GitHub issues to create
-  social-post-template.md — Safe wording for first share
+  apps/desktop/        # Electron app (main · preload · React renderer)
+  packages/shared/     # Models, schemas, shared logic
+  packages/detectors/  # Stack detection system
+  docs/                # Architecture, setup engine, process engine, detectors
 ```
 
----
+Deeper docs: [devlauncher/README.md](devlauncher/README.md) and [devlauncher/docs/](devlauncher/docs/). Cutting a release: [docs/RELEASING.md](docs/RELEASING.md).
 
-## 📚 Documentation
-
-* Architecture → `devlauncher/docs/architecture.md`
-* Setup engine → `devlauncher/docs/setup-engine.md`
-* Process engine → `devlauncher/docs/process-engine.md`
-* Detectors → `devlauncher/docs/DETECTORS.md`
+Optional: set `GITHUB_TOKEN` in a root `.env` (see [.env.example](.env.example)) to avoid GitHub's 60 req/hour unauthenticated API limit during development.
 
 ---
 
-## ⚡ Performance
+## Contributing
 
-* Cached setup plans (SQLite)
-* Fast relaunch for known projects
-* Background analysis for large repos
-* File watcher keeps projects in sync
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Good starting points: new stack detectors, detection edge cases, setup reliability. If this saved you time, a star ⭐ helps more people find it.
 
 ---
 
-## 🛠 Tech stack
-
-* Electron
-* Node.js
-* React + TypeScript
-* Tailwind CSS
-* SQLite (better-sqlite3)
-* chokidar
-* Zod
-
----
-
-## 🤝 Contributing
-
-We welcome contributions. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-Want to seed the issue list? Copy from [docs/seed-issues.md](docs/seed-issues.md).
-
-Good starting points:
-
-* Add support for new stacks
-* Improve detection logic
-* Fix edge cases (the real differentiator)
-* Improve setup reliability
-
----
-
-## ⭐ Support
-
-If this saved you time, give it a star ⭐
-
----
-
-Stop spending hours setting up repos.
-Start running them instantly.
-
----
-
-## Author
+## Author & license
 
 Created by **Ashish Thorat** — [GitHub](https://github.com/ashisht1812) · [LinkedIn](https://www.linkedin.com/in/ashishthorat)
 
----
-
-## Disclaimer
-
-This is a personal project and is not affiliated with or endorsed by any employer.
-
-Sharing publicly? A careful framing template lives in [docs/social-post-template.md](docs/social-post-template.md).
+[MIT](LICENSE). This is a personal project, not affiliated with or endorsed by any employer.

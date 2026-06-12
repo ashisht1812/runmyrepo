@@ -81,7 +81,7 @@ runmyrepo is explicit about what it **will not** automate:
 - **No silent OS installers** — Node, Python, JDK, Docker Desktop: **detect**, link, **Re-check** after you install.
 - **Docker** — Not required for every `npm install`; Compose may still be flagged when the repo truly expects it.
 - **Auth & paths** — Private repos, bad URLs, or cloud-synced clone paths can fail; the UI explains instead of hanging.
-- **Exotic stacks** — May classify as playbook/docs or need `.devlauncher.json` / manual steps.
+- **Exotic stacks** — May classify as playbook/docs or need manual steps; launch commands are editable per project in the app.
 
 If something can’t be done safely, **Run stays blocked** with a reason. That’s intentional.
 
@@ -169,7 +169,6 @@ devlauncher/
   packages/shared/     # Models, schemas, shared logic
   packages/detectors/    # Stack detectors + README cross-check
   docs/                  # Architecture, setup, process, detectors
-  examples/              # Sample .devlauncher.json
 ```
 
 ---
@@ -179,7 +178,7 @@ devlauncher/
 | Topic | Notes |
 | :--- | :--- |
 | **Scan roots** | Concrete folders (e.g. `E:\Projects`), not bare system drives; depth 1–10 (default 3). |
-| **Launch** | `.devlauncher.json` or detector defaults (`npm run dev`, Nx/Turbo, `uvicorn`, …). |
+| **Launch** | Detector defaults (`npm run dev`, Nx/Turbo, `uvicorn`, …); commands editable per project in the app. |
 | **Setup** | Inferred from files and `.env.example`; blockers when external services are mandatory. |
 
 ---
