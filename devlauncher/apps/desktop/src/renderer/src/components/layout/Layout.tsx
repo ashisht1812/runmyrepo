@@ -1,10 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { RunningInstance, Project } from '@devlauncher/shared';
 import { Header } from './Header';
 import { LogsPanel } from './LogsPanel';
 import { ProjectSidebar } from '../inventory/ProjectSidebar';
-import { getProjectDisplayName } from '../../lib/utils';
+import { getProjectDisplayName, isBareDriveOrGhostProject } from '../../lib/utils';
 
 /** Viewport at or below this width uses a slide-over sidebar + backdrop (typical narrow laptop / small window). */
 const NARROW_LAYOUT_MAX_PX = 1023;
@@ -59,8 +59,24 @@ export function Layout({
   demoMode = false,
 }: LayoutProps) {
   const narrowLayout = useNarrowLayout(NARROW_LAYOUT_MAX_PX);
-  const [sidebarHidden, setSidebarHidden] = useState(false);
+  const hasUserProjects = useMemo(
+    () => projects.some((p) => !isBareDriveOrGhostProject(p)),
+    [projects],
+  );
+  const [sidebarHidden, setSidebarHidden] = useState(true);
   const effectiveSidebarHidden = demoMode || sidebarHidden;
+  const hadProjectsRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    const prev = hadProjectsRef.current;
+    hadProjectsRef.current = hasUserProjects;
+    if (prev === null) {
+      setSidebarHidden(!hasUserProjects);
+      return;
+    }
+    if (!prev && hasUserProjects) setSidebarHidden(false);
+    if (prev && !hasUserProjects) setSidebarHidden(true);
+  }, [hasUserProjects]);
 
   const handleSelectProject = useCallback(
     (id: string | null) => {
@@ -119,7 +135,7 @@ export function Layout({
         )}
         <aside
           className={[
-            'flex flex-col border-r border-[rgb(var(--color-border))] bg-[rgb(var(--color-sidebar))] transition-[transform,width,opacity,border-color] duration-200 ease-out',
+            'flex flex-col border-r border-[rgb(var(--color-sidebar-border))] bg-[rgb(var(--color-sidebar))] shadow-[inset_1px_0_0_0_rgba(255,255,255,0.04)] transition-[transform,width,opacity,border-color,box-shadow] duration-200 ease-out',
             narrowLayout
               ? `fixed left-0 top-14 z-40 w-[min(17.5rem,88vw)] shadow-xl ${
                   effectiveSidebarHidden ? '-translate-x-full pointer-events-none opacity-0' : 'translate-x-0 opacity-100'
@@ -138,13 +154,15 @@ export function Layout({
               needsSetupIds={needsSetupIds}
               selectedId={currentPage === 'settings' ? null : selectedProjectId}
               onSelect={handleSelectProject}
-              showDashboardTitle={currentPage === 'home' && selectedProjectId === null}
-              hideCloneButton={currentPage === 'home' && selectedProjectId === null}
+              hideCloneButton={
+                currentPage === 'settings' ||
+                (currentPage === 'home' && selectedProjectId === null)
+              }
               onOpenCommandPalette={onOpenCommandPalette}
             />
           </div>
         </aside>
-        <main className="min-w-0 flex flex-1 flex-col overflow-auto">
+        <main className="min-w-0 flex flex-1 flex-col overflow-x-hidden overflow-y-auto pb-12">
           <div
             key={`${currentPage}-${selectedProjectId ?? ''}`}
             className="flex-1 flex flex-col min-h-0 view-animate-in"
@@ -153,7 +171,9 @@ export function Layout({
           </div>
         </main>
       </div>
-      <LogsPanel />
+      <LogsPanel
+        focusProjectId={currentPage === 'home' ? selectedProjectId : null}
+      />
     </div>
   );
 }

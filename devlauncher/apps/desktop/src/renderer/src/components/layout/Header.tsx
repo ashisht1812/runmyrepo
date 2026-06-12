@@ -1,5 +1,6 @@
 import type { RunningInstance } from '@devlauncher/shared';
 import type { Project } from '@devlauncher/shared';
+import { getPaletteShortcutPill } from '../../lib/keyboard-shortcut-label';
 import { getProjectDisplayName } from '../../lib/utils';
 
 function getGreeting(): string {
@@ -70,13 +71,14 @@ export function Header({
   narrowLayout,
 }: HeaderProps) {
   const stateLabel = getSystemStateLabel(runningInstances, projects, attentionCount);
+  const palettePill = getPaletteShortcutPill();
   const hasActive = runningInstances.some(
     (r) => r.status === 'running' || r.status === 'starting'
   );
 
   return (
     <header
-      className="flex h-14 shrink-0 items-center gap-4 border-b border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 transition-[background-color,border-color] duration-150"
+      className="flex h-14 shrink-0 items-center gap-4 border-b border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface-elevated))] px-4 shadow-[var(--shadow-header)] transition-[background-color,border-color,box-shadow] duration-200 ease-out"
       role="banner"
     >
       {/* Left: Sidebar toggle + logo + greeting */}
@@ -85,37 +87,40 @@ export function Header({
           type="button"
           onClick={onToggleSidebar}
           aria-pressed={!sidebarHidden}
+          aria-expanded={!sidebarHidden}
           aria-label={
             sidebarHidden
-              ? narrowLayout
-                ? 'Open project list'
-                : 'Show project list'
+              ? 'Show project list in sidebar — browse and search your projects'
               : narrowLayout
-                ? 'Close project list'
-                : 'Hide project list'
+                ? 'Close project list sidebar'
+                : 'Hide project list sidebar'
           }
           title={
             sidebarHidden
-              ? 'Show projects sidebar'
+              ? 'Show project list — opens the left sidebar with your projects'
               : narrowLayout
-                ? 'Close sidebar (Esc)'
-                : 'Hide sidebar — more space for content'
+                ? 'Close project list (Esc)'
+                : 'Hide project list — more room for the main view'
           }
-          className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-[var(--radius-md)] text-[rgb(var(--color-text-secondary))] hover:bg-white/10 hover:text-[rgb(var(--color-text))]"
+          className="flex h-[40px] w-[10.5rem] shrink-0 items-center justify-start gap-1.5 rounded-[var(--radius-md)] px-2 text-[rgb(var(--color-text-secondary))] hover:bg-white/[0.08] hover:text-[rgb(var(--color-text))] active:scale-[0.97] sm:px-2.5"
         >
-          <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h7" />
+          <svg className="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+            <rect x="3.5" y="4.5" width="6.5" height="15" rx="1.75" strokeWidth={2} />
+            <rect x="12.5" y="4.5" width="8" height="15" rx="1.75" strokeWidth={2} />
           </svg>
+          <span className="hidden min-w-0 flex-1 truncate text-left text-[11px] font-semibold tracking-tight text-[rgb(var(--color-text-secondary))] sm:inline">
+            {sidebarHidden ? 'Projects' : narrowLayout ? 'Close' : 'Hide'}
+          </span>
         </button>
         <div className="flex items-center gap-0 select-none" aria-label="runmyrepo">
-          <span className="font-mono text-[18px] leading-none font-light text-[#6b7280]">{"{"}</span>
-          <span className="ml-1 font-mono text-[17px] leading-none font-semibold text-[#e8eaed]">run:</span>
-          <span className="font-mono text-[17px] leading-none font-normal text-[#22c55e]/60">"</span>
-          <span className="font-mono text-[17px] leading-none font-bold text-[#22c55e]">myrepo</span>
-          <span className="font-mono text-[17px] leading-none font-normal text-[#22c55e]/60">"</span>
-          <span className="ml-1 font-mono text-[18px] leading-none font-light text-[#6b7280]">{"}"}</span>
+          <span className="font-mono text-[18px] leading-none font-light text-[rgb(var(--color-text-tertiary))]/75">{"{"}</span>
+          <span className="ml-1 font-mono text-[17px] leading-none font-semibold text-[rgb(var(--color-text))]">run:</span>
+          <span className="font-mono text-[17px] leading-none font-normal text-[rgb(var(--color-success))]/45">"</span>
+          <span className="font-mono text-[17px] leading-none font-bold text-[rgb(var(--color-success))]">myrepo</span>
+          <span className="font-mono text-[17px] leading-none font-normal text-[rgb(var(--color-success))]/45">"</span>
+          <span className="ml-1 font-mono text-[18px] leading-none font-light text-[rgb(var(--color-text-tertiary))]/75">{"}"}</span>
         </div>
-        <span className="hidden text-[13px] text-[rgb(var(--color-text-tertiary))] sm:inline">
+        <span className="hidden text-[13px] font-medium text-[rgb(var(--color-text-tertiary))] sm:inline">
           {getGreeting()}
         </span>
       </div>
@@ -153,25 +158,25 @@ export function Header({
         <button
           type="button"
           onClick={() => onOpenCommandPalette?.()}
-          className="hidden sm:flex min-h-[36px] items-center gap-2 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] pl-3 pr-2 py-1.5 text-left hover:bg-white/5 transition-colors"
+          className="hidden sm:flex min-h-[40px] min-w-0 max-w-[min(min(320px,42vw),100%)] items-center gap-2.5 rounded-[var(--radius-pill)] border border-white/[0.09] bg-[rgb(var(--color-surface))] pl-4 pr-3 py-2 text-left shadow-[0_1px_0_0_rgba(255,255,255,0.05)] hover:border-[rgb(var(--color-primary))]/40 hover:bg-[rgb(var(--color-surface-elevated))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--color-primary))]/45 focus-visible:ring-offset-2 focus-visible:ring-offset-[rgb(var(--color-surface-elevated))] active:scale-[0.99]"
         >
-          <span className="text-[13px] text-[rgb(var(--color-text-tertiary))]">Search projects</span>
-          <span className="text-[12px] text-[rgb(var(--color-text-tertiary))]">or</span>
-          <svg className="h-4 w-4 text-[rgb(var(--color-accent))]" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <span className="truncate text-[13px] text-[rgb(var(--color-text-secondary))]">Search projects</span>
+          <span className="shrink-0 text-[12px] text-[rgb(var(--color-text-tertiary))]">or</span>
+          <svg className="h-4 w-4 shrink-0 text-[rgb(var(--color-primary))]" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
             <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z" />
           </svg>
-          <span className="text-[12px] font-medium text-[rgb(var(--color-accent))]">paste URL</span>
-          <kbd className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-1.5 py-0.5 text-[11px] font-medium text-[rgb(var(--color-text-secondary))] shadow-sm">
-            Ctrl K
-          </kbd>
+          <span className="shrink-0 text-[12px] font-semibold text-[rgb(var(--color-primary))]">paste URL</span>
+          <span className="ml-auto inline-flex shrink-0 items-center rounded-[var(--radius-pill)] border border-white/[0.12] bg-[rgb(var(--color-bg))] px-2.5 py-1 font-mono text-[10px] font-semibold tracking-tight text-[rgb(var(--color-primary))]">
+            {palettePill}
+          </span>
         </button>
         <button
           type="button"
           onClick={() => onNavigate('settings')}
-          className={`flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 ${
+          className={`flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[var(--radius-md)] transition-colors duration-200 ease-out active:scale-[0.97] ${
             currentPage === 'settings'
               ? 'bg-[rgb(var(--color-accent))]/20 text-[rgb(var(--color-accent))]'
-              : 'text-[rgb(var(--color-text-secondary))] hover:bg-white/10 hover:text-[rgb(var(--color-text))]'
+              : 'text-[rgb(var(--color-text-secondary))] hover:bg-white/[0.08] hover:text-[rgb(var(--color-text))]'
           }`}
           aria-label="Settings"
           title="Settings (Ctrl+,)"
@@ -200,10 +205,10 @@ export function Header({
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className={`flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 ${
+          className={`flex min-h-[40px] min-w-[40px] items-center justify-center rounded-[var(--radius-md)] transition-colors duration-200 ease-out active:scale-[0.97] ${
             currentPage === 'home'
-              ? 'text-[rgb(var(--color-primary))]'
-              : 'text-[rgb(var(--color-text-secondary))] hover:text-[rgb(var(--color-text))]'
+              ? 'bg-[rgb(var(--color-primary))]/12 text-[rgb(var(--color-primary))]'
+              : 'text-[rgb(var(--color-text-secondary))] hover:bg-white/[0.06] hover:text-[rgb(var(--color-text))]'
           }`}
           aria-label="Home"
           title="Home"

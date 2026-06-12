@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   enrichSetupBlockedLaunchError,
+  getActiveBlockerWarnings,
   getLaunchBlockedReason,
   resolveRunningInstanceRuntimeMode,
   type Project,
@@ -9,6 +10,7 @@ import {
   type RunningInstanceRuntimeMode,
   type ProjectHealth,
   type SetupPlan,
+  type BlockerStep,
   type HealthCheckIssue,
 } from "@devlauncher/shared";
 import {
@@ -18,10 +20,15 @@ import {
 } from "../../lib/utils";
 import { getPlainEnglishExplanation } from "../../lib/plain-english-explanation";
 import { showLaunchError } from "../../lib/launch-error-toast";
+import { useAdaptivePollMs } from "../../lib/use-adaptive-poll-ms";
 import { HealthBadges } from "./HealthBadges";
 import { SetupPanel } from "./SetupPanel";
+import { AgentSetupPanel } from "./AgentSetupPanel";
 
-const LOG_POLL_MS = 800;
+const LOG_POLL_MS_VISIBLE = 1200;
+const LOG_POLL_MS_HIDDEN = 4500;
+const HEALTH_POLL_VISIBLE_MS = 30_000;
+const HEALTH_POLL_HIDDEN_MS = 120_000;
 const ERROR_LINE_REGEX =
   /error|Error|ERROR|failed|Failed|FAILED|exception|Exception|EXCEPTION|EADDRINUSE|ECONNREFUSED/i;
 
@@ -76,6 +83,11 @@ function generatedDescription(project: Project): string {
 }
 
 export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
+  const logPollMs = useAdaptivePollMs(LOG_POLL_MS_VISIBLE, LOG_POLL_MS_HIDDEN);
+  const healthPollMs = useAdaptivePollMs(
+    HEALTH_POLL_VISIBLE_MS,
+    HEALTH_POLL_HIDDEN_MS,
+  );
   const [project, setProject] = useState<Project | null>(null);
   const [launchProfiles, setLaunchProfiles] = useState<LaunchProfile[]>([]);
   const [selectedLaunchProfileId, setSelectedLaunchProfileId] = useState<
@@ -91,6 +103,10 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   const [portConflict, setPortConflict] = useState<{
     port: number;
     pid: number | null;
+  } | null>(null);
+  const [blockerLaunchPrompt, setBlockerLaunchPrompt] = useState<{
+    blockers: BlockerStep[];
+    resolve: (proceed: boolean) => void;
   } | null>(null);
   const [projectHealth, setProjectHealth] = useState<ProjectHealth | null>(
     null,
@@ -109,19 +125,26 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     "logs" | "dependencies" | "scripts" | "config"
   >("logs");
   const [setupPlan, setSetupPlan] = useState<SetupPlan | null>(null);
+  /** When true, show full setup checklist even if all steps pass (e.g. redo install after a failed run). */
+  const [setupChecklistOpen, setSetupChecklistOpen] = useState(false);
   const [setupCompleteDismissed, setSetupCompleteDismissed] = useState(false);
+  const [resettingSetup, setResettingSetup] = useState(false);
   const [healthCheckIssues, setHealthCheckIssues] = useState<
     HealthCheckIssue[]
   >([]);
   const [fixingAction, setFixingAction] = useState<string | null>(null);
   const [editorToast, setEditorToast] = useState<string | null>(null);
-  const [readmeFallbackTrail, setReadmeFallbackTrail] = useState<string[]>(
-    [],
-  );
+  const [readmeFallbackTrail, setReadmeFallbackTrail] = useState<string[]>([]);
   const [openInSystemBrowser, setOpenInSystemBrowser] = useState(true);
   const [editingName, setEditingName] = useState(false);
   const [editNameValue, setEditNameValue] = useState("");
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const [sourceUrlInfo, setSourceUrlInfo] = useState<{
+    catalogUrl: string | null;
+    gitRemoteUrl: string | null;
+    displayUrl: string | null;
+    remoteDiffersFromCatalog: boolean;
+  } | null>(null);
 
   const defaultProfile =
     launchProfiles.find((p) => p.isDefault) ?? launchProfiles[0];
@@ -193,6 +216,19 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     setStartedInstanceId(null);
     setPortConflict(null);
     setReadmeFallbackTrail([]);
+    setSetupChecklistOpen(false);
+    setSourceUrlInfo(null);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    void window.devlauncher.inventory.getSourceUrl(projectId).then((info) => {
+      if (!cancelled) setSourceUrlInfo(info);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [projectId]);
 
   useEffect(() => {
@@ -265,8 +301,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
           setLaunchProfiles(profiles);
           setSelectedLaunchProfileId((prev) => {
             if (prev && profiles.some((x) => x.id === prev)) return prev;
-            const d =
-              profiles.find((x) => x.isDefault) ?? profiles[0] ?? null;
+            const d = profiles.find((x) => x.isDefault) ?? profiles[0] ?? null;
             return d?.id ?? null;
           });
         }
@@ -306,12 +341,12 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       if (!cancelled) setLogTail(tail);
     };
     poll();
-    const t = setInterval(poll, LOG_POLL_MS);
+    const t = setInterval(poll, logPollMs);
     return () => {
       cancelled = true;
       clearInterval(t);
     };
-  }, [instanceIdForLogs]);
+  }, [instanceIdForLogs, logPollMs]);
 
   useEffect(() => {
     if (!logTail || !logContainerRef.current) return;
@@ -410,15 +445,51 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       return;
     }
     refreshHealthCheck();
-    const t = setInterval(refreshHealthCheck, 30000);
+    const t = setInterval(refreshHealthCheck, healthPollMs);
     return () => clearInterval(t);
-  }, [projectId, setupPlan, refreshHealthCheck]);
+  }, [projectId, setupPlan, refreshHealthCheck, healthPollMs]);
 
   const refreshSetupPlan = useCallback(async () => {
     if (!projectId) return;
     const p = await window.devlauncher.setup.getPlan(projectId);
     setSetupPlan(p);
   }, [projectId]);
+
+  const handleResetSetup = useCallback(async () => {
+    if (!projectId || resettingSetup) return;
+    if (typeof window.devlauncher.setup.resetProjectSetup !== "function") {
+      setEditorToast(
+        "Reset setup is not available until the app reloads the bridge. Quit and restart Devlauncher, then try again.",
+      );
+      setTimeout(() => setEditorToast(null), 12_000);
+      return;
+    }
+    const { response } = await window.devlauncher.dialog.showMessageBox({
+      type: "question",
+      title: "Reset setup",
+      message: "Clear setup progress for this project?",
+      detail:
+        "Completed steps and the setup-complete dismissal are cleared, and any in-progress install is cancelled. You can run setup again without re-importing the URL.",
+      buttons: ["Cancel", "Reset setup"],
+      defaultId: 1,
+      cancelId: 0,
+    });
+    if (response !== 1) return;
+    setResettingSetup(true);
+    try {
+      const p = await window.devlauncher.setup.resetProjectSetup(projectId);
+      setSetupPlan(p);
+      setSetupCompleteDismissed(false);
+      if (p && p.steps.length > 0) setSetupChecklistOpen(true);
+      window.dispatchEvent(new CustomEvent("setup-updated"));
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setEditorToast(`Reset setup failed: ${msg}`);
+      setTimeout(() => setEditorToast(null), 12_000);
+    } finally {
+      setResettingSetup(false);
+    }
+  }, [projectId, resettingSetup]);
 
   const updateUserFields = async (
     updates: Partial<Pick<Project, "favorite" | "notes" | "tags">>,
@@ -452,16 +523,30 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
 
   const doStart = async () => {
     if (!project || !activeProfile || launching) return;
-    if (setupLaunchBlockedReason) {
-      setEditorToast(enrichSetupBlockedLaunchError(setupLaunchBlockedReason));
+    const freshPlan = await window.devlauncher.setup.getPlan(project.id);
+    setSetupPlan(freshPlan);
+    const blockReason = freshPlan ? getLaunchBlockedReason(freshPlan) : null;
+    if (blockReason) {
+      setEditorToast(enrichSetupBlockedLaunchError(blockReason));
+      setTimeout(() => setEditorToast(null), 12_000);
       return;
     }
-    if (runBlockedByClassification) {
+    const freshClassification = freshPlan?.classification ?? null;
+    if (freshClassification?.type === "library") {
       setEditorToast(
-        classification?.suggestion ??
+        freshClassification.suggestion ??
           "This repo is not a runnable app. Browse the source or examples instead.",
       );
+      setTimeout(() => setEditorToast(null), 12_000);
       return;
+    }
+    const blockers = freshPlan ? getActiveBlockerWarnings(freshPlan) : [];
+    if (blockers.length > 0) {
+      const proceed = await new Promise<boolean>((resolve) => {
+        setBlockerLaunchPrompt({ blockers, resolve });
+      });
+      setBlockerLaunchPrompt(null);
+      if (!proceed) return;
     }
     setLaunching(true);
     setStartedInstanceId(null);
@@ -472,6 +557,9 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
         activeProfile.id,
       );
       if (result == null) {
+        showLaunchError(
+          "Launch did not start. Check the Launch command and try again.",
+        );
         return;
       }
       if ("instanceId" in result) {
@@ -488,7 +576,14 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   };
 
   const handleRun = async () => {
-    if (!project || !activeProfile || launching) return;
+    if (!project || launching) return;
+    if (!activeProfile) {
+      setEditorToast(
+        "No launch command is configured. Open the Launch section below and pick or add a command, or re-scan the project.",
+      );
+      setTimeout(() => setEditorToast(null), 12_000);
+      return;
+    }
     await doStart();
   };
 
@@ -531,9 +626,30 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
 
   const handleRestart = async () => {
     if (!project || !activeProfile || launching) return;
-    if (setupLaunchBlockedReason) {
-      setEditorToast(enrichSetupBlockedLaunchError(setupLaunchBlockedReason));
+    const freshPlan = await window.devlauncher.setup.getPlan(project.id);
+    setSetupPlan(freshPlan);
+    const blockReason = freshPlan ? getLaunchBlockedReason(freshPlan) : null;
+    if (blockReason) {
+      setEditorToast(enrichSetupBlockedLaunchError(blockReason));
+      setTimeout(() => setEditorToast(null), 12_000);
       return;
+    }
+    const freshClassification = freshPlan?.classification ?? null;
+    if (freshClassification?.type === "library") {
+      setEditorToast(
+        freshClassification.suggestion ??
+          "This repo is not a runnable app. Browse the source or examples instead.",
+      );
+      setTimeout(() => setEditorToast(null), 12_000);
+      return;
+    }
+    const blockers = freshPlan ? getActiveBlockerWarnings(freshPlan) : [];
+    if (blockers.length > 0) {
+      const proceed = await new Promise<boolean>((resolve) => {
+        setBlockerLaunchPrompt({ blockers, resolve });
+      });
+      setBlockerLaunchPrompt(null);
+      if (!proceed) return;
     }
     if (runningForProject) {
       await window.devlauncher.launch.stop(runningForProject.id);
@@ -549,7 +665,12 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
         project.id,
         activeProfile.id,
       );
-      if (result == null) return;
+      if (result == null) {
+        showLaunchError(
+          "Launch did not start. Check the Launch command and try again.",
+        );
+        return;
+      }
       if ("instanceId" in result) {
         setStartedInstanceId(result.instanceId);
         await refreshRunning();
@@ -684,13 +805,15 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     setupPlan!.steps.every(
       (s) => s.status === "pass" || s.status === "warning",
     );
-  const showSetupPanel = anySetupFailing;
+  const showSetupPanel =
+    anySetupFailing || (Boolean(hasSetupSteps) && setupChecklistOpen);
   const showSetupCompleteBanner =
     hasSetupSteps &&
     allSetupPass &&
     !showSetupPanel &&
     !setupCompleteDismissed &&
     !isDocsProject;
+  const showAgentSetupPanel = Boolean(setupPlan?.agentSetup?.hasAgentSetup);
 
   const statusLabel =
     runningForProject?.status === "running"
@@ -721,629 +844,730 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   /** Full command as executed (e.g. "npm run dev") for display and edit. */
   const fullLaunchCommand =
     activeProfile &&
-    [activeProfile.command ?? "npm", ...(activeProfile.args ?? ["run", "dev"])].join(
-      " ",
-    );
+    [
+      activeProfile.command ?? "npm",
+      ...(activeProfile.args ?? ["run", "dev"]),
+    ].join(" ");
   return (
-    <div className="flex flex-1 flex-col overflow-auto">
-      {editorToast && (
-        <div
-          className="mx-4 mt-2 rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-4 py-2.5 text-[13px] text-[rgb(var(--color-text))] flex items-center justify-between gap-3"
-          role="status"
-        >
-          <span>{editorToast}</span>
-          <button
-            type="button"
-            onClick={() => setEditorToast(null)}
-            className="shrink-0 text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
+    <>
+      <div className="flex flex-1 flex-col overflow-auto">
+        {editorToast && (
+          <div
+            className="mx-4 mt-2 rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-4 py-2.5 text-[13px] text-[rgb(var(--color-text))] flex items-center justify-between gap-3"
+            role="status"
           >
-            Dismiss
-          </button>
-        </div>
-      )}
-      <div className="px-6 py-4 pb-8 space-y-4 max-w-4xl xl:max-w-5xl mx-auto w-full">
-        {/* Top action bar: Run/Stop, Open in editor, Star, Close */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            {editingName ? (
-              <input
-                ref={titleInputRef}
-                type="text"
-                value={editNameValue}
-                onChange={(e) => setEditNameValue(e.target.value)}
-                onBlur={saveRename}
-                onKeyDown={handleNameKeyDown}
-                className="w-full max-w-md rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-1.5 text-[20px] font-bold tracking-tight text-[rgb(var(--color-text))] outline-none focus:border-[rgb(var(--color-primary))] focus:ring-1 focus:ring-[rgb(var(--color-primary))]"
-                aria-label="Project name"
-              />
-            ) : (
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-[20px] font-bold tracking-tight text-[rgb(var(--color-text))] break-words truncate">
-                  {panelTitle}
-                </h2>
+            <span>{editorToast}</span>
+            <button
+              type="button"
+              onClick={() => setEditorToast(null)}
+              className="shrink-0 text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        <div className="px-6 py-4 pb-8 space-y-4 max-w-4xl xl:max-w-5xl mx-auto w-full">
+          {/* Top action bar: Run/Stop, Open in editor, Star, Close */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              {editingName ? (
+                <input
+                  ref={titleInputRef}
+                  type="text"
+                  value={editNameValue}
+                  onChange={(e) => setEditNameValue(e.target.value)}
+                  onBlur={saveRename}
+                  onKeyDown={handleNameKeyDown}
+                  className="w-full max-w-md rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-1.5 text-[20px] font-bold tracking-tight text-[rgb(var(--color-text))] outline-none focus:border-[rgb(var(--color-primary))] focus:ring-1 focus:ring-[rgb(var(--color-primary))]"
+                  aria-label="Project name"
+                />
+              ) : (
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-[20px] font-bold tracking-tight text-[rgb(var(--color-text))] break-words truncate">
+                    {panelTitle}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={startEditingName}
+                    className="shrink-0 rounded p-1 text-[rgb(var(--color-text-tertiary))] hover:bg-white/10 hover:text-[rgb(var(--color-text))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-primary))]"
+                    title="Rename project"
+                    aria-label="Rename project"
+                  >
+                    <svg
+                      className="h-4 w-4"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                      aria-hidden
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              )}
+              <p
+                className="mt-0.5 font-mono text-[12px] text-[rgb(var(--color-text-tertiary))] truncate"
+                title={[sourceUrlInfo?.displayUrl, project.githubUrl, project.path]
+                  .filter(Boolean)
+                  .join("\n")}
+              >
+                {project.path}
+              </p>
+              {sourceUrlInfo?.displayUrl && (
+                <div className="mt-2 max-w-full rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))]/60 px-3 py-2">
+                  <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+                    GitHub repository
+                  </p>
+                  <div className="mt-1 flex flex-wrap items-start gap-x-3 gap-y-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.devlauncher.launch.openUrl(sourceUrlInfo.displayUrl!)
+                      }
+                      className="text-left font-mono text-[12px] text-[rgb(var(--color-accent))] hover:underline break-all min-w-0"
+                    >
+                      {sourceUrlInfo.displayUrl}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(
+                          sourceUrlInfo.displayUrl!,
+                        );
+                      }}
+                      className="shrink-0 rounded border border-[rgb(var(--color-border))] px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-text-secondary))] hover:bg-white/5"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  {sourceUrlInfo.catalogUrl && (
+                    <p className="mt-1.5 text-[10px] text-[rgb(var(--color-text-tertiary))] [overflow-wrap:anywhere]">
+                      Recorded when added in runmyrepo:{" "}
+                      <span className="font-mono text-[rgb(var(--color-text-secondary))]">
+                        {sourceUrlInfo.catalogUrl}
+                      </span>
+                    </p>
+                  )}
+                  {sourceUrlInfo.remoteDiffersFromCatalog &&
+                    sourceUrlInfo.gitRemoteUrl && (
+                      <p className="mt-1 text-[10px] text-[#f59e0b]/90 [overflow-wrap:anywhere]">
+                        Git <code className="font-mono">origin</code> differs:{" "}
+                        <span className="font-mono">
+                          {sourceUrlInfo.gitRemoteUrl}
+                        </span>
+                      </p>
+                    )}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {activeProfile && (
+                <>
+                  {runningForProject?.status === "running" ||
+                  runningForProject?.status === "starting" ? (
+                    <button
+                      type="button"
+                      onClick={handleStop}
+                      className="flex min-h-[40px] items-center gap-2 rounded-[var(--radius-md)] bg-[rgb(var(--color-danger))] px-4 py-2 text-[14px] font-medium text-white hover:opacity-90"
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full bg-white/80"
+                        aria-hidden
+                      />
+                      Stop
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleRun}
+                      title={setupLaunchBlockedReason ?? undefined}
+                      disabled={
+                        launching ||
+                        project.status === "missing" ||
+                        !!portConflict ||
+                        runBlockedByClassification ||
+                        !!setupLaunchBlockedReason
+                      }
+                      className="flex min-h-[40px] items-center gap-2 rounded-[var(--radius-md)] bg-[rgb(var(--color-success))] px-4 py-2 text-[14px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      {launching ? (
+                        <span
+                          className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
+                          aria-hidden
+                        />
+                      ) : (
+                        <svg
+                          className="h-4 w-4"
+                          fill="currentColor"
+                          viewBox="0 0 24 24"
+                          aria-hidden
+                        >
+                          <path d="M8 5v14l11-7z" />
+                        </svg>
+                      )}
+                      {runBlockedByClassification
+                        ? "Browse source"
+                        : launching
+                          ? "Starting…"
+                          : isStoppedOrFailed
+                            ? "Run again"
+                            : "Run"}
+                    </button>
+                  )}
+                </>
+              )}
+              {runningForProject?.status === "running" && mainUrl && (
                 <button
                   type="button"
-                  onClick={startEditingName}
-                  className="shrink-0 rounded p-1 text-[rgb(var(--color-text-tertiary))] hover:bg-white/10 hover:text-[rgb(var(--color-text))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-primary))]"
-                  title="Rename project"
-                  aria-label="Rename project"
+                  onClick={handleOpenUrl}
+                  className="min-h-[40px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+                >
+                  Open in browser
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenInEditor}
+                className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
+                title="Open in VS Code or Cursor"
+              >
+                Editor
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  window.devlauncher.launch.openFolder(project.path)
+                }
+                className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
+                title="Open cloned repo folder"
+              >
+                Folder
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  window.devlauncher.launch.openInTerminal(project.path)
+                }
+                className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
+                title="Open terminal at project folder"
+              >
+                Terminal
+              </button>
+              {hasSetupSteps && !isDocsProject && !anySetupFailing && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (setupChecklistOpen) {
+                      setSetupChecklistOpen(false);
+                      return;
+                    }
+                    if (!projectId) return;
+                    const p =
+                      await window.devlauncher.setup.reanalyzeProject(
+                        projectId,
+                      );
+                    setSetupPlan(p);
+                    setSetupChecklistOpen(true);
+                    window.dispatchEvent(new CustomEvent("setup-updated"));
+                  }}
+                  className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/50 bg-[rgb(var(--color-accent))]/10 px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-accent))] hover:bg-[rgb(var(--color-accent))]/20"
+                  title="Show prerequisites, reinstall dependencies, and .env steps"
+                >
+                  {setupChecklistOpen
+                    ? "Hide setup checklist"
+                    : "Setup checklist"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={toggleFavorite}
+                className={`min-h-[40px] min-w-[40px] rounded-[var(--radius-md)] flex items-center justify-center text-[16px] transition-colors ${
+                  project.favorite
+                    ? "text-[rgb(var(--color-favorite))] hover:opacity-80"
+                    : "text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-favorite))] hover:bg-white/5"
+                }`}
+                aria-label={project.favorite ? "Unfavorite" : "Favorite"}
+              >
+                {project.favorite ? "★" : "☆"}
+              </button>
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[40px] min-w-[40px] rounded-[var(--radius-md)] flex items-center justify-center text-[rgb(var(--color-text-tertiary))] hover:bg-white/10 hover:text-[rgb(var(--color-text))]"
+                  aria-label="Close"
                 >
                   <svg
-                    className="h-4 w-4"
+                    className="h-5 w-5"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
-                    aria-hidden
                   >
                     <path
                       strokeLinecap="round"
                       strokeLinejoin="round"
                       strokeWidth={2}
-                      d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
+                      d="M6 18L18 6M6 6l12 12"
                     />
                   </svg>
                 </button>
-              </div>
-            )}
-            <p
-              className="mt-0.5 font-mono text-[12px] text-[rgb(var(--color-text-tertiary))] truncate"
-              title={project.path}
-            >
-              {project.path}
-            </p>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {activeProfile && (
-              <>
-                {runningForProject?.status === "running" ||
-                runningForProject?.status === "starting" ? (
-                  <button
-                    type="button"
-                    onClick={handleStop}
-                    className="flex min-h-[40px] items-center gap-2 rounded-[var(--radius-md)] bg-[rgb(var(--color-danger))] px-4 py-2 text-[14px] font-medium text-white hover:opacity-90"
-                  >
-                    <span
-                      className="h-2 w-2 rounded-full bg-white/80"
-                      aria-hidden
-                    />
-                    Stop
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleRun}
-                    title={setupLaunchBlockedReason ?? undefined}
-                    disabled={
-                      launching ||
-                      project.status === "missing" ||
-                      !!portConflict ||
-                      runBlockedByClassification ||
-                      !!setupLaunchBlockedReason
-                    }
-                    className="flex min-h-[40px] items-center gap-2 rounded-[var(--radius-md)] bg-[rgb(var(--color-success))] px-4 py-2 text-[14px] font-medium text-white hover:opacity-90 disabled:opacity-50"
-                  >
-                    {launching ? (
-                      <span
-                        className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
-                        aria-hidden
-                      />
-                    ) : (
-                      <svg
-                        className="h-4 w-4"
-                        fill="currentColor"
-                        viewBox="0 0 24 24"
-                        aria-hidden
-                      >
-                        <path d="M8 5v14l11-7z" />
-                      </svg>
-                    )}
-                    {runBlockedByClassification
-                      ? "Browse source"
-                      : launching
-                        ? "Starting…"
-                        : isStoppedOrFailed
-                          ? "Run again"
-                          : "Run"}
-                  </button>
-                )}
-              </>
-            )}
-            {runningForProject?.status === "running" && mainUrl && (
+
+          {/* Setting things up — micro state while starting */}
+          {(launching || runningForProject?.status === "starting") && (
+            <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/30 bg-[rgb(var(--color-accent))]/5 px-4 py-3">
+              <p className="text-[13px] font-medium text-[rgb(var(--color-text))] flex items-center gap-2">
+                <span
+                  className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[rgb(var(--color-accent))] border-t-transparent"
+                  aria-hidden
+                />
+                Setting things up…
+              </p>
+              <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                🚀 Starting app…
+              </p>
+            </div>
+          )}
+
+          {/* Your app is running — post-run success moment */}
+          {panelState === "running" && mainUrl && (
+            <div
+              className={`rounded-[var(--radius-lg)] border px-4 py-4 ${
+                runningForProject?.lastError
+                  ? "border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10"
+                  : "border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10"
+              }`}
+            >
+              <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
+                {runningForProject?.lastError
+                  ? "Dev server is up — page returned an error"
+                  : "Your app is running 🎉"}
+              </p>
+              {runningForProject?.lastError && (
+                <p className="mt-2 text-[12px] text-[rgb(var(--color-warning))] leading-snug">
+                  {runningForProject.lastError}
+                </p>
+              )}
+              <p className="mt-1 font-mono text-[12px] text-[rgb(var(--color-text-secondary))] break-all">
+                Open: {mainUrl}
+              </p>
               <button
                 type="button"
                 onClick={handleOpenUrl}
-                className="min-h-[40px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+                className={`mt-3 rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 ${
+                  runningForProject?.lastError
+                    ? "bg-[rgb(var(--color-warning))]"
+                    : "bg-[rgb(var(--color-success))]"
+                }`}
               >
                 Open in browser
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleOpenInEditor}
-              className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
-              title="Open in VS Code or Cursor"
-            >
-              Editor
-            </button>
-            <button
-              type="button"
-              onClick={() => window.devlauncher.launch.openFolder(project.path)}
-              className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
-              title="Open cloned repo folder"
-            >
-              Folder
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                window.devlauncher.launch.openInTerminal(project.path)
-              }
-              className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-3 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
-              title="Open terminal at project folder"
-            >
-              Terminal
-            </button>
-            <button
-              type="button"
-              onClick={toggleFavorite}
-              className={`min-h-[40px] min-w-[40px] rounded-[var(--radius-md)] flex items-center justify-center text-[16px] transition-colors ${
-                project.favorite
-                  ? "text-[rgb(var(--color-favorite))] hover:opacity-80"
-                  : "text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-favorite))] hover:bg-white/5"
-              }`}
-              aria-label={project.favorite ? "Unfavorite" : "Favorite"}
-            >
-              {project.favorite ? "★" : "☆"}
-            </button>
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[40px] min-w-[40px] rounded-[var(--radius-md)] flex items-center justify-center text-[rgb(var(--color-text-tertiary))] hover:bg-white/10 hover:text-[rgb(var(--color-text))]"
-                aria-label="Close"
-              >
-                <svg
-                  className="h-5 w-5"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M6 18L18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Setting things up — micro state while starting */}
-        {(launching || runningForProject?.status === "starting") && (
-          <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/30 bg-[rgb(var(--color-accent))]/5 px-4 py-3">
-            <p className="text-[13px] font-medium text-[rgb(var(--color-text))] flex items-center gap-2">
-              <span
-                className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[rgb(var(--color-accent))] border-t-transparent"
-                aria-hidden
-              />
-              Setting things up…
-            </p>
-            <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
-              🚀 Starting app…
-            </p>
-          </div>
-        )}
-
-        {/* Your app is running — post-run success moment */}
-        {panelState === "running" && mainUrl && (
-          <div className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-4">
-            <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
-              Your app is running 🎉
-            </p>
-            <p className="mt-1 font-mono text-[12px] text-[rgb(var(--color-text-secondary))] break-all">
-              Open: {mainUrl}
-            </p>
-            <button
-              type="button"
-              onClick={handleOpenUrl}
-              className="mt-3 rounded-[var(--radius-md)] bg-[rgb(var(--color-success))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
-            >
-              Open in browser
-            </button>
-          </div>
-        )}
-        {panelState === "running" && !mainUrl && (
-          <div className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-4">
-            <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
-              Process is running
-            </p>
-            <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
-              {runtimeMode === "task"
-                ? "This launch profile runs as a task, not a browser app."
-                : "This launch profile runs as a local process and does not expose a web URL."}
-            </p>
-          </div>
-        )}
-
-        {/* Tech tags: Node (purple), React (green), TypeScript (teal) */}
-        <div className="flex flex-wrap gap-1.5">
-          <span className="rounded-md bg-[rgb(var(--color-accent-bg))]/50 px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-accent))]">
-            {TYPE_LABELS[project.type] ?? project.type}
-          </span>
-          <span className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] font-medium text-white/70">
-            {runtimeLabel}
-          </span>
-          {project.framework && (
-            <span className="rounded-md bg-[rgb(var(--color-success))]/20 px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-success))]">
-              {project.framework}
-            </span>
+            </div>
           )}
-          {project.language && (
-            <span className="rounded-md bg-blue-500/20 px-2 py-0.5 text-[11px] font-medium text-blue-400">
-              {project.language}
-            </span>
-          )}
-        </div>
-
-        {classification?.readmeCrosscheckNote && (
-          <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))]/90 px-4 py-3">
-            <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1">
-              README cross-check
-            </p>
-            <p className="text-[12px] text-[rgb(var(--color-text-secondary))]">
-              {classification.readmeCrosscheckNote}
-            </p>
-          </div>
-        )}
-
-        {/* Library / workspace informational guidance (not a failure; monorepo roots can still Run) */}
-        {classification &&
-          (runBlockedByClassification || workspaceGuidance) && (
-            <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/30 bg-[rgb(var(--color-accent))]/5 px-4 py-3">
-              <p className="text-[13px] font-semibold text-[rgb(var(--color-text))]">
-                {classification.type === "library"
-                  ? "📦 This is a package, not an app"
-                  : "🧩 Workspace / monorepo"}
+          {panelState === "running" && !mainUrl && (
+            <div className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-4">
+              <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
+                Process is running
               </p>
               <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
-                {classification.reason}
+                {runtimeMode === "task"
+                  ? "This launch profile runs as a task, not a browser app."
+                  : "This launch profile runs as a local process and does not expose a web URL."}
               </p>
-              {classification.suggestion && (
-                <p className="mt-1 text-[11px] text-[rgb(var(--color-text-tertiary))]">
-                  {classification.suggestion}
-                </p>
-              )}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    window.devlauncher.launch.openFolder(project.path)
-                  }
-                  className="rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
-                >
-                  Browse Source
-                </button>
-                {classification.exampleDirs &&
-                  classification.exampleDirs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        window.devlauncher.launch.openFolder(
-                          classification.exampleDirs![0] as string,
-                        )
-                      }
-                      className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
-                    >
-                      Run Example
-                    </button>
-                  )}
-              </div>
             </div>
           )}
 
-        {/* When you run this project — clarity before Run */}
-        {panelState === "idle" &&
-          activeProfile &&
-          (expectedPorts.length > 0 || openInSystemBrowser) && (
-            <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-              <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
-                When you run this project
+          {/* Tech tags: Node (purple), React (green), TypeScript (teal) */}
+          <div className="flex flex-wrap gap-1.5">
+            <span className="rounded-md bg-[rgb(var(--color-accent-bg))]/50 px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-accent))]">
+              {TYPE_LABELS[project.type] ?? project.type}
+            </span>
+            <span className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] font-medium text-white/70">
+              {runtimeLabel}
+            </span>
+            {project.framework && (
+              <span className="rounded-md bg-[rgb(var(--color-success))]/20 px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-success))]">
+                {project.framework}
+              </span>
+            )}
+            {project.language && (
+              <span className="rounded-md bg-blue-500/20 px-2 py-0.5 text-[11px] font-medium text-blue-400">
+                {project.language}
+              </span>
+            )}
+          </div>
+
+          {classification?.readmeCrosscheckNote && (
+            <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))]/90 px-4 py-3">
+              <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1">
+                README cross-check
               </p>
-              <ul className="text-[12px] text-[rgb(var(--color-text-secondary))] space-y-0.5 list-none">
-                {expectedPorts.slice(0, 3).map((port, i) => (
-                  <li key={port}>
-                    {expectedPorts.length > 1
-                      ? `App will start on http://localhost:${port}`
-                      : `Starts on http://localhost:${port}`}
-                  </li>
-                ))}
-                {expectedPorts.length === 0 && (
-                  <li>App will start on a local port (e.g. 3000 or 8000)</li>
-                )}
-                {openInSystemBrowser && (
-                  <li>Browser will open automatically when ready</li>
-                )}
-              </ul>
+              <p className="text-[12px] text-[rgb(var(--color-text-secondary))]">
+                {classification.readmeCrosscheckNote}
+              </p>
             </div>
           )}
 
-        <div className="grid grid-cols-1 min-[1100px]:grid-cols-[3fr_2fr] gap-6 min-[1100px]:gap-8">
-          <div className="space-y-4 min-w-0">
-            {/* Setup panel when project needs setup */}
-            {showSetupPanel && (
-              <SetupPanel
-                projectId={project.id}
-                projectPath={project.path}
-                onRecheck={refreshSetupPlan}
-                onRunClick={handleRun}
-              />
-            )}
-
-            {/* Setup complete — ready to launch (dismissible) */}
-            {showSetupCompleteBanner && (
-              <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center text-[rgb(var(--color-success))]">
-                    <svg
-                      className="h-6 w-6"
-                      fill="currentColor"
-                      viewBox="0 0 20 20"
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                  </span>
-                  <p className="text-[13px] font-medium text-[rgb(var(--color-text))]">
-                    All dependencies installed, environment configured. Hit Run
-                    to start.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await window.devlauncher.setup.dismissComplete(project.id);
-                    setSetupCompleteDismissed(true);
-                    window.dispatchEvent(new CustomEvent("setup-updated"));
-                  }}
-                  className="text-[12px] font-medium text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
-                >
-                  Dismiss
-                </button>
-              </div>
-            )}
-
-            {/* Launch card: command + edit, Auto-detect port - Last known */}
-            {activeProfile && !isDocsProject && (
-              <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
-                  Launch
-                </h3>
-                {launchProfiles.length > 1 && (
-                  <div className="mb-2">
-                    <label
-                      htmlFor="launch-profile-select"
-                      className="text-[11px] text-[rgb(var(--color-text-tertiary))] block mb-1"
-                    >
-                      Profile
-                    </label>
-                    <select
-                      id="launch-profile-select"
-                      value={activeProfile.id}
-                      onChange={(e) =>
-                        setSelectedLaunchProfileId(e.target.value || null)
-                      }
-                      className="w-full max-w-md rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-2 py-1.5 text-[13px] text-[rgb(var(--color-text))]"
-                    >
-                      {launchProfiles.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                          {p.source === "readme" ? " — from README" : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                {(() => {
-                  const line =
-                    activeProfile.isDefault &&
-                    activeProfile.source === "readme"
-                      ? "Primary launch command · README.md"
-                      : activeProfile.source === "readme"
-                        ? "From README.md"
-                        : activeProfile.isDefault &&
-                            setupPlan?.readmeInstructions?.runCommand
-                          ? "Default profile matches README instructions"
-                          : null;
-                  if (!line) return null;
-                  return (
-                    <p className="mb-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
-                      {line}
-                    </p>
-                  );
-                })()}
-                <div className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2.5 flex items-center justify-between gap-2">
-                  {editingCommand ? (
-                    <>
-                      <input
-                        type="text"
-                        value={editCommandValue}
-                        onChange={(e) => setEditCommandValue(e.target.value)}
-                        onKeyDown={(e) =>
-                          e.key === "Enter" && saveLaunchCommand()
-                        }
-                        className="flex-1 min-w-0 bg-transparent font-mono text-[13px] text-[rgb(var(--color-text))] focus:outline-none"
-                        placeholder="npm run dev"
-                        autoFocus
-                      />
-                      <button
-                        type="button"
-                        onClick={saveLaunchCommand}
-                        className="text-[12px] font-medium text-[rgb(var(--color-primary))] hover:underline"
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCommand(false);
-                          setEditCommandValue(fullLaunchCommand ?? "");
-                        }}
-                        className="text-[12px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span
-                          className="font-mono text-[13px] text-[rgb(var(--color-text))] truncate"
-                          title={fullLaunchCommand ?? undefined}
-                        >
-                          {fullLaunchCommand || "—"}
-                        </span>
-                        {(activeProfile.source === "readme" ||
-                          (activeProfile.isDefault &&
-                            setupPlan?.readmeInstructions?.runCommand)) && (
-                          <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-[rgb(var(--color-text-tertiary))] bg-[rgb(var(--color-border))]/30">
-                            {activeProfile.isDefault &&
-                            activeProfile.source === "readme"
-                              ? "README · primary"
-                              : "README"}
-                          </span>
-                        )}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditCommandValue(fullLaunchCommand ?? "");
-                          setEditingCommand(true);
-                        }}
-                        className="shrink-0 text-[12px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-primary))]"
-                      >
-                        edit
-                      </button>
-                    </>
-                  )}
-                </div>
-                <p className="mt-1.5 text-[12px] text-[rgb(var(--color-text-tertiary))]">
-                  Auto-detect port from stdout — last known:{" "}
-                  {safeLastPort != null ? `:${safeLastPort}` : "—"}
-                  {expectedPorts.length > 0 && (
-                    <span className="ml-1">
-                      · profile hints:{" "}
-                      {expectedPorts.map((p) => `:${p}`).join(", ")}
-                    </span>
-                  )}
+          {/* Library / workspace informational guidance (not a failure; monorepo roots can still Run) */}
+          {classification &&
+            (runBlockedByClassification || workspaceGuidance) && (
+              <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/30 bg-[rgb(var(--color-accent))]/5 px-4 py-3">
+                <p className="text-[13px] font-semibold text-[rgb(var(--color-text))]">
+                  {classification.type === "library"
+                    ? "📦 RunMyRepo does not auto-run this folder yet"
+                    : "🧩 Workspace / monorepo"}
                 </p>
-                {project && (
-                  <p className="mt-1 text-[11px] font-mono text-[rgb(var(--color-text-tertiary))] break-all">
-                    cwd:{" "}
-                    {(() => {
-                      const sep = project.path.includes("\\") ? "\\" : "/";
-                      const base = project.path.replace(/[/\\]+$/, "");
-                      return activeProfile.workingDirectory &&
-                        activeProfile.workingDirectory !== "."
-                        ? `${base}${sep}${activeProfile.workingDirectory.replace(/\//g, sep)}`
-                        : project.path;
-                    })()}
-                    {activeProfile.env &&
-                      Object.keys(activeProfile.env).length > 0 && (
-                        <span className="block mt-0.5 text-[10px]">
-                          env:{" "}
-                          {Object.entries(activeProfile.env)
-                            .map(([k, v]) => `${k}=${v}`)
-                            .join(" ")}
-                        </span>
-                      )}
+                <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                  {classification.reason}
+                </p>
+                {classification.suggestion && (
+                  <p className="mt-1 text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                    {classification.suggestion}
                   </p>
                 )}
-                {readmeFallbackTrail.length > 0 && (
-                  <div className="mt-2 rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))]/60 bg-[rgb(var(--color-bg))] px-2 py-1.5 text-[11px] text-[rgb(var(--color-text-secondary))] space-y-1">
-                    <div className="font-medium text-[rgb(var(--color-text-tertiary))]">
-                      Launch fallback chain
-                    </div>
-                    <ol className="list-decimal list-inside space-y-0.5">
-                      {readmeFallbackTrail.map((msg, i) => (
-                        <li key={`${i}-${msg.slice(0, 24)}`}>{msg}</li>
-                      ))}
-                    </ol>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {isDocsProject ? (
-              <section className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4 space-y-4">
-                <div>
-                  <h3 className="text-[12px] font-semibold text-[rgb(var(--color-text))]">
-                    Repository overview
-                  </h3>
-                  <p className="mt-1 text-[13px] text-[rgb(var(--color-text-secondary))] leading-relaxed">
-                    {panelDescription ||
-                      "This is a docs/playbook repository. Use the actions below to explore it."}
-                  </p>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() =>
                       window.devlauncher.launch.openFolder(project.path)
                     }
-                    className="min-h-[42px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+                    className="rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
                   >
-                    Open repo folder
+                    Browse Source
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenInEditor}
-                    className="min-h-[42px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
-                  >
-                    Open in editor
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.devlauncher.launch.openInTerminal(project.path)
-                    }
-                    className="min-h-[42px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
-                  >
-                    Open terminal
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!hasGitHubUrl}
-                    onClick={() =>
-                      project.githubUrl &&
-                      window.devlauncher.launch.openUrl(project.githubUrl)
-                    }
-                    className="min-h-[42px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    Open on GitHub
-                  </button>
+                  {classification.exampleDirs &&
+                    classification.exampleDirs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          window.devlauncher.launch.openFolder(
+                            classification.exampleDirs![0] as string,
+                          )
+                        }
+                        className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/10"
+                      >
+                        Run Example
+                      </button>
+                    )}
                 </div>
-                {project.githubUrl && (
-                  <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border-subtle))] bg-[rgb(var(--color-bg))] px-3 py-2">
-                    <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
-                      Source URL
-                    </p>
-                    <p className="mt-1 font-mono text-[12px] text-[rgb(var(--color-text-secondary))] break-all">
-                      {project.githubUrl}
+              </div>
+            )}
+
+          {/* When you run this project — clarity before Run */}
+          {panelState === "idle" &&
+            activeProfile &&
+            (expectedPorts.length > 0 || openInSystemBrowser) && (
+              <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
+                  When you run this project
+                </p>
+                <ul className="text-[12px] text-[rgb(var(--color-text-secondary))] space-y-0.5 list-none">
+                  {expectedPorts.slice(0, 3).map((port, i) => (
+                    <li key={port}>
+                      {expectedPorts.length > 1
+                        ? `App will start on http://localhost:${port}`
+                        : `Starts on http://localhost:${port}`}
+                    </li>
+                  ))}
+                  {expectedPorts.length === 0 && (
+                    <li>App will start on a local port (e.g. 3000 or 8000)</li>
+                  )}
+                  {openInSystemBrowser && (
+                    <li>Browser will open automatically when ready</li>
+                  )}
+                </ul>
+              </div>
+            )}
+
+          <div className="grid grid-cols-1 min-[1100px]:grid-cols-[3fr_2fr] gap-6 min-[1100px]:gap-8">
+            <div className="space-y-4 min-w-0">
+              {/* Setup panel when project needs setup */}
+              {showSetupPanel && (
+                <SetupPanel
+                  projectId={project.id}
+                  projectPath={project.path}
+                  onRecheck={refreshSetupPlan}
+                  onRunClick={handleRun}
+                />
+              )}
+
+              {/* Setup complete — ready to launch (dismissible) */}
+              {showSetupCompleteBanner && (
+                <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center text-[rgb(var(--color-success))]">
+                      <svg
+                        className="h-6 w-6"
+                        fill="currentColor"
+                        viewBox="0 0 20 20"
+                      >
+                        <path
+                          fillRule="evenodd"
+                          d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                          clipRule="evenodd"
+                        />
+                      </svg>
+                    </span>
+                    <p className="text-[13px] font-medium text-[rgb(var(--color-text))]">
+                      All dependencies installed, environment configured. Hit
+                      Run to start.
                     </p>
                   </div>
-                )}
-              </section>
-            ) : (
-              /* Tabbed: Logs, Dependencies, Scripts, Config — purple underline for selected */
-              <section className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] overflow-hidden">
-                <div className="flex border-b border-[rgb(var(--color-border))]">
-                  {(["logs", "dependencies", "scripts", "config"] as const).map(
-                    (tab) => (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await window.devlauncher.setup.dismissComplete(
+                        project.id,
+                      );
+                      setSetupCompleteDismissed(true);
+                      window.dispatchEvent(new CustomEvent("setup-updated"));
+                    }}
+                    className="text-[12px] font-medium text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {showAgentSetupPanel && setupPlan?.agentSetup && (
+                <AgentSetupPanel agentSetup={setupPlan.agentSetup} />
+              )}
+
+              {/* Launch card: command + edit, Auto-detect port - Last known */}
+              {activeProfile && !isDocsProject && (
+                <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                  <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
+                    Launch
+                  </h3>
+                  {launchProfiles.length > 1 && (
+                    <div className="mb-2">
+                      <label
+                        htmlFor="launch-profile-select"
+                        className="text-[11px] text-[rgb(var(--color-text-tertiary))] block mb-1"
+                      >
+                        Profile
+                      </label>
+                      <select
+                        id="launch-profile-select"
+                        value={activeProfile.id}
+                        onChange={(e) =>
+                          setSelectedLaunchProfileId(e.target.value || null)
+                        }
+                        className="w-full max-w-md rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-2 py-1.5 text-[13px] text-[rgb(var(--color-text))]"
+                      >
+                        {launchProfiles.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.source === "readme" ? " — from README" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {(() => {
+                    const line =
+                      activeProfile.isDefault &&
+                      activeProfile.source === "readme"
+                        ? "Primary launch command · README.md"
+                        : activeProfile.source === "readme"
+                          ? "From README.md"
+                          : activeProfile.isDefault &&
+                              setupPlan?.readmeInstructions?.runCommand
+                            ? "Default profile matches README instructions"
+                            : null;
+                    if (!line) return null;
+                    return (
+                      <p className="mb-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                        {line}
+                      </p>
+                    );
+                  })()}
+                  <div className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2.5 flex items-center justify-between gap-2">
+                    {editingCommand ? (
+                      <>
+                        <input
+                          type="text"
+                          value={editCommandValue}
+                          onChange={(e) => setEditCommandValue(e.target.value)}
+                          onKeyDown={(e) =>
+                            e.key === "Enter" && saveLaunchCommand()
+                          }
+                          className="flex-1 min-w-0 bg-transparent font-mono text-[13px] text-[rgb(var(--color-text))] focus:outline-none"
+                          placeholder="npm run dev"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          onClick={saveLaunchCommand}
+                          className="text-[12px] font-medium text-[rgb(var(--color-primary))] hover:underline"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCommand(false);
+                            setEditCommandValue(fullLaunchCommand ?? "");
+                          }}
+                          className="text-[12px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="font-mono text-[13px] text-[rgb(var(--color-text))] truncate"
+                            title={fullLaunchCommand ?? undefined}
+                          >
+                            {fullLaunchCommand || "—"}
+                          </span>
+                          {(activeProfile.source === "readme" ||
+                            (activeProfile.isDefault &&
+                              setupPlan?.readmeInstructions?.runCommand)) && (
+                            <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium text-[rgb(var(--color-text-tertiary))] bg-[rgb(var(--color-border))]/30">
+                              {activeProfile.isDefault &&
+                              activeProfile.source === "readme"
+                                ? "README · primary"
+                                : "README"}
+                            </span>
+                          )}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditCommandValue(fullLaunchCommand ?? "");
+                            setEditingCommand(true);
+                          }}
+                          className="shrink-0 text-[12px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-primary))]"
+                        >
+                          edit
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-[rgb(var(--color-text-tertiary))]">
+                    Auto-detect port from stdout — last known:{" "}
+                    {safeLastPort != null ? `:${safeLastPort}` : "—"}
+                    {expectedPorts.length > 0 && (
+                      <span className="ml-1">
+                        · profile hints:{" "}
+                        {expectedPorts.map((p) => `:${p}`).join(", ")}
+                      </span>
+                    )}
+                  </p>
+                  {project && (
+                    <p className="mt-1 text-[11px] font-mono text-[rgb(var(--color-text-tertiary))] break-all">
+                      cwd:{" "}
+                      {(() => {
+                        const sep = project.path.includes("\\") ? "\\" : "/";
+                        const base = project.path.replace(/[/\\]+$/, "");
+                        return activeProfile.workingDirectory &&
+                          activeProfile.workingDirectory !== "."
+                          ? `${base}${sep}${activeProfile.workingDirectory.replace(/\//g, sep)}`
+                          : project.path;
+                      })()}
+                      {activeProfile.env &&
+                        Object.keys(activeProfile.env).length > 0 && (
+                          <span className="block mt-0.5 text-[10px]">
+                            env:{" "}
+                            {Object.entries(activeProfile.env)
+                              .map(([k, v]) => `${k}=${v}`)
+                              .join(" ")}
+                          </span>
+                        )}
+                    </p>
+                  )}
+                  {readmeFallbackTrail.length > 0 && (
+                    <div className="mt-2 rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))]/60 bg-[rgb(var(--color-bg))] px-2 py-1.5 text-[11px] text-[rgb(var(--color-text-secondary))] space-y-1">
+                      <div className="font-medium text-[rgb(var(--color-text-tertiary))]">
+                        Launch fallback chain
+                      </div>
+                      <ol className="list-decimal list-inside space-y-0.5">
+                        {readmeFallbackTrail.map((msg, i) => (
+                          <li key={`${i}-${msg.slice(0, 24)}`}>{msg}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {isDocsProject ? (
+                <section className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4 space-y-4">
+                  <div>
+                    <h3 className="text-[12px] font-semibold text-[rgb(var(--color-text))]">
+                      Repository overview
+                    </h3>
+                    <p className="mt-1 text-[13px] text-[rgb(var(--color-text-secondary))] leading-relaxed">
+                      {panelDescription ||
+                        "This is a docs/playbook repository. Use the actions below to explore it."}
+                    </p>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.devlauncher.launch.openFolder(project.path)
+                      }
+                      className="min-h-[42px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+                    >
+                      Open repo folder
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleOpenInEditor}
+                      className="min-h-[42px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+                    >
+                      Open in editor
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.devlauncher.launch.openInTerminal(project.path)
+                      }
+                      className="min-h-[42px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+                    >
+                      Open terminal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasGitHubUrl}
+                      onClick={() =>
+                        project.githubUrl &&
+                        window.devlauncher.launch.openUrl(project.githubUrl)
+                      }
+                      className="min-h-[42px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      Open on GitHub
+                    </button>
+                  </div>
+                  {project.githubUrl && (
+                    <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border-subtle))] bg-[rgb(var(--color-bg))] px-3 py-2">
+                      <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+                        Source URL
+                      </p>
+                      <p className="mt-1 font-mono text-[12px] text-[rgb(var(--color-text-secondary))] break-all">
+                        {project.githubUrl}
+                      </p>
+                    </div>
+                  )}
+                </section>
+              ) : (
+                /* Tabbed: Logs, Dependencies, Scripts, Config — purple underline for selected */
+                <section className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] overflow-hidden">
+                  <div className="flex border-b border-[rgb(var(--color-border))]">
+                    {(
+                      ["logs", "dependencies", "scripts", "config"] as const
+                    ).map((tab) => (
                       <button
                         key={tab}
                         type="button"
@@ -1356,371 +1580,430 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                       >
                         {tab}
                       </button>
-                    ),
-                  )}
-                </div>
-                <div className="min-h-[140px] p-4">
-                  {detailTab === "logs" && (
-                    <div
-                      ref={logContainerRef}
-                      className="max-h-[220px] overflow-auto"
-                    >
-                      {instanceIdForLogs &&
-                      (panelState === "starting" ||
-                        panelState === "running" ||
-                        panelState === "error") ? (
-                        <pre className="font-mono text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))] whitespace-pre-wrap break-all">
-                          {(() => {
-                            const text = logTail || "(no output yet)";
-                            const lines = text.split("\n");
-                            return lines.map((line, i) => {
-                              const isStderr = line.startsWith("[stderr] ");
-                              const content = isStderr
-                                ? line.slice(9)
-                                : line.startsWith("[stdout] ")
+                    ))}
+                  </div>
+                  <div className="min-h-[140px] p-4">
+                    {detailTab === "logs" && (
+                      <div
+                        ref={logContainerRef}
+                        className="max-h-[220px] overflow-auto"
+                      >
+                        {instanceIdForLogs &&
+                        (panelState === "starting" ||
+                          panelState === "running" ||
+                          panelState === "error") ? (
+                          <pre className="font-mono text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))] whitespace-pre-wrap break-all">
+                            {(() => {
+                              const text = logTail || "(no output yet)";
+                              const lines = text.split("\n");
+                              return lines.map((line, i) => {
+                                const isStderr = line.startsWith("[stderr] ");
+                                const content = isStderr
                                   ? line.slice(9)
-                                  : line;
-                              const isError = ERROR_LINE_REGEX.test(content);
-                              const className = isStderr
-                                ? "block -mx-1 px-1 text-[#f59e0b]"
-                                : isError
-                                  ? "block -mx-1 px-1 text-[rgb(var(--color-danger))] bg-[rgb(var(--color-danger))]/10"
-                                  : undefined;
-                              return (
-                                <span key={i} className={className}>
-                                  {content}
-                                  {i < lines.length - 1 ? "\n" : ""}
-                                </span>
-                              );
-                            });
-                          })()}
-                        </pre>
-                      ) : (
-                        <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
-                          No active process. Hit Run to start.
-                        </p>
-                      )}
+                                  : line.startsWith("[stdout] ")
+                                    ? line.slice(9)
+                                    : line;
+                                const isError = ERROR_LINE_REGEX.test(content);
+                                const className = isStderr
+                                  ? "block -mx-1 px-1 text-[#f59e0b]"
+                                  : isError
+                                    ? "block -mx-1 px-1 text-[rgb(var(--color-danger))] bg-[rgb(var(--color-danger))]/10"
+                                    : undefined;
+                                return (
+                                  <span key={i} className={className}>
+                                    {content}
+                                    {i < lines.length - 1 ? "\n" : ""}
+                                  </span>
+                                );
+                              });
+                            })()}
+                          </pre>
+                        ) : (
+                          <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
+                            No active process. Hit Run to start.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {detailTab === "dependencies" && (
+                      <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
+                        Open this project to view its dependency list.
+                      </p>
+                    )}
+                    {detailTab === "scripts" && (
+                      <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
+                        No package.json scripts detected.
+                      </p>
+                    )}
+                    {detailTab === "config" && (
+                      <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
+                        No .runmyrepo.json configuration file found.
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+            </div>
+            <div className="space-y-4 min-w-0">
+              {/* Three info cards: STATUS, LAST PORT, ACTIVITY — only when not in setup panel */}
+              {!showSetupPanel && (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                      <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+                        Status
+                      </p>
+                      <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
+                        {statusLabel}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                        {lastRunLabel}
+                      </p>
                     </div>
-                  )}
-                  {detailTab === "dependencies" && (
-                    <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
-                      Open this project to view its dependency list.
-                    </p>
-                  )}
-                  {detailTab === "scripts" && (
-                    <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
-                      No package.json scripts detected.
-                    </p>
-                  )}
-                  {detailTab === "config" && (
-                    <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">
-                      No .runmyrepo.json configuration file found.
-                    </p>
-                  )}
-                </div>
-              </section>
-            )}
-          </div>
-          <div className="space-y-4 min-w-0">
-            {/* Three info cards: STATUS, LAST PORT, ACTIVITY — only when not in setup panel */}
-            {!showSetupPanel && (
-              <>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                    <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
-                      Status
-                    </p>
-                    <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
-                      {statusLabel}
-                    </p>
-                    <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
-                      {lastRunLabel}
-                    </p>
+                    <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                      <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+                        Runtime
+                      </p>
+                      <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
+                        {runtimeLabel}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                        {runtimeMode === "http"
+                          ? safeLastPort != null
+                            ? `Last port :${safeLastPort}`
+                            : "HTTP/browser launch"
+                          : runtimeMode === "task"
+                            ? "Command/task launch"
+                            : "Process/desktop launch"}
+                      </p>
+                    </div>
+                    <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                      <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+                        Activity
+                      </p>
+                      <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
+                        {runningForProject?.status === "running" ||
+                        runningForProject?.status === "starting" ||
+                        launching
+                          ? "Running now"
+                          : project.runCount > 0
+                            ? `${project.runCount} run${project.runCount !== 1 ? "s" : ""} total`
+                            : "No runs yet"}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                        Opened {relativeTime(project.lastOpenedAt)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                    <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
-                      Runtime
-                    </p>
-                    <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
-                      {runtimeLabel}
-                    </p>
-                    <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
-                      {runtimeMode === "http"
-                        ? safeLastPort != null
-                          ? `Last port :${safeLastPort}`
-                          : "HTTP/browser launch"
-                        : runtimeMode === "task"
-                          ? "Command/task launch"
-                          : "Process/desktop launch"}
-                    </p>
-                  </div>
-                  <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                    <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
-                      Activity
-                    </p>
-                    <p className="mt-1 text-[13px] font-medium text-[rgb(var(--color-text))]">
-                      {runningForProject?.status === "running" ||
-                      runningForProject?.status === "starting" ||
-                      launching
-                        ? "Running now"
-                        : project.runCount > 0
-                          ? `${project.runCount} run${project.runCount !== 1 ? "s" : ""} total`
-                          : "No runs yet"}
-                    </p>
-                    <p className="mt-0.5 text-[12px] text-[rgb(var(--color-text-secondary))]">
-                      Opened {relativeTime(project.lastOpenedAt)}
-                    </p>
-                  </div>
-                </div>
 
-                {/* What is this? — plain-English for non-devs */}
-                {plainEnglishExplanation && (
-                  <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                    <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
-                      What is this?
-                    </h3>
-                    <p className="text-[13px] text-[rgb(var(--color-text-secondary))] leading-snug">
-                      {plainEnglishExplanation}
-                    </p>
-                  </section>
-                )}
+                  {/* What is this? — plain-English for non-devs */}
+                  {plainEnglishExplanation && (
+                    <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                      <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
+                        What is this?
+                      </h3>
+                      <p className="text-[13px] text-[rgb(var(--color-text-secondary))] leading-snug">
+                        {plainEnglishExplanation}
+                      </p>
+                    </section>
+                  )}
 
-                {/* About card — only when we have a meaningful description (not a URL, not empty) */}
-                {showAboutSection && (
-                  <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                    <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
-                      About
-                    </h3>
-                    <p className="text-[13px] text-[rgb(var(--color-text-secondary))] leading-snug">
-                      {panelDescription}
-                    </p>
-                  </section>
-                )}
+                  {/* About card — only when we have a meaningful description (not a URL, not empty) */}
+                  {showAboutSection && (
+                    <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                      <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-1.5">
+                        About
+                      </h3>
+                      <p className="text-[13px] text-[rgb(var(--color-text-secondary))] leading-snug">
+                        {panelDescription}
+                      </p>
+                    </section>
+                  )}
 
-                {/* Health: detailed check (post-setup monitoring) */}
-                {healthCheckIssues.length > 0 && (
-                  <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
-                    <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-2">
-                      Health
-                    </h3>
-                    <ul className="space-y-2">
-                      {healthCheckIssues.map((issue) => (
-                        <li
-                          key={issue.type}
-                          className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${
-                            issue.severity === "error"
-                              ? "border-[rgb(var(--color-danger))]/50 bg-[rgb(var(--color-danger))]/5"
-                              : issue.severity === "warning"
-                                ? "border-[#f59e0b]/50 bg-[#f59e0b]/5"
-                                : "border-blue-500/30 bg-blue-500/5"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className={`shrink-0 text-[14px] ${
-                                issue.severity === "error"
-                                  ? "text-[rgb(var(--color-danger))]"
-                                  : issue.severity === "warning"
-                                    ? "text-[#f59e0b]"
-                                    : "text-blue-500"
-                              }`}
-                              aria-hidden
-                            >
-                              {issue.severity === "error" ? (
-                                <svg
-                                  className="h-4 w-4"
-                                  fill="currentColor"
-                                  viewBox="0 0 20 20"
-                                >
-                                  <path
-                                    fillRule="evenodd"
-                                    d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 0 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                                    clipRule="evenodd"
-                                  />
-                                </svg>
-                              ) : (
-                                <svg
-                                  className="h-4 w-4"
-                                  fill="currentColor"
-                                  viewBox="0 0 20 20"
-                                >
-                                  <path
-                                    fillRule="evenodd"
-                                    d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 0 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-                                    clipRule="evenodd"
-                                  />
-                                </svg>
-                              )}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-[11px] font-medium text-[rgb(var(--color-text))]">
-                                {issue.title}
-                              </p>
-                              <p className="text-[10px] text-[rgb(var(--color-text-tertiary))]">
-                                {issue.detail}
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={fixingAction != null}
-                            onClick={async () => {
-                              if (fixingAction != null) return;
-                              setFixingAction(issue.fixAction);
-                              try {
-                                const result =
-                                  await window.devlauncher.health.fix(
-                                    project.id,
-                                    issue.fixAction,
-                                  );
-                                if (result.success) {
-                                  if (issue.fixAction === "view_logs")
-                                    setDetailTab("logs");
-                                  else {
-                                    await refreshHealthCheck();
-                                    window.dispatchEvent(
-                                      new CustomEvent("health-updated"),
-                                    );
-                                  }
-                                }
-                              } finally {
-                                setFixingAction(null);
-                              }
-                            }}
-                            className="shrink-0 text-[10px] font-medium text-[rgb(var(--color-accent))] hover:underline disabled:opacity-50 disabled:pointer-events-none"
-                          >
-                            {issue.fixLabel}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                )}
-
-                {/* Legacy health: when no detailed check issues but old flags set */}
-                {healthCheckIssues.length === 0 &&
-                  (project.status === "missing" ||
-                    (projectHealth?.issues?.length ?? 0) > 0 ||
-                    portConflict) && (
-                    <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/40 bg-[rgb(var(--color-warning))]/5 px-4 py-3">
-                      <h3 className="text-[11px] font-medium text-[rgb(var(--color-warning))] mb-2">
+                  {/* Health: detailed check (post-setup monitoring) */}
+                  {healthCheckIssues.length > 0 && (
+                    <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] px-4 py-3">
+                      <h3 className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] mb-2">
                         Health
                       </h3>
-                      <ul className="space-y-2 text-[13px]">
-                        {project.status === "missing" && (
-                          <li className="flex items-center gap-2 text-[rgb(var(--color-danger))]">
-                            <span
-                              className="h-2 w-2 rounded-full bg-[rgb(var(--color-danger))]"
-                              aria-hidden
-                            />
-                            Broken path — folder not found
-                          </li>
-                        )}
-                        {projectHealth?.issues?.includes("missing_deps") && (
-                          <li className="flex items-center justify-between gap-3 flex-wrap">
-                            <span className="flex items-center gap-2 text-[rgb(var(--color-warning))]">
+                      <ul className="space-y-2">
+                        {healthCheckIssues.map((issue) => (
+                          <li
+                            key={issue.type}
+                            className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 ${
+                              issue.severity === "error"
+                                ? "border-[rgb(var(--color-danger))]/50 bg-[rgb(var(--color-danger))]/5"
+                                : issue.severity === "warning"
+                                  ? "border-[#f59e0b]/50 bg-[#f59e0b]/5"
+                                  : "border-blue-500/30 bg-blue-500/5"
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
                               <span
-                                className="h-2 w-2 rounded-full bg-[rgb(var(--color-danger))]"
+                                className={`shrink-0 text-[14px] ${
+                                  issue.severity === "error"
+                                    ? "text-[rgb(var(--color-danger))]"
+                                    : issue.severity === "warning"
+                                      ? "text-[#f59e0b]"
+                                      : "text-blue-500"
+                                }`}
                                 aria-hidden
-                              />
-                              node_modules missing
-                            </span>
+                              >
+                                {issue.severity === "error" ? (
+                                  <svg
+                                    className="h-4 w-4"
+                                    fill="currentColor"
+                                    viewBox="0 0 20 20"
+                                  >
+                                    <path
+                                      fillRule="evenodd"
+                                      d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 0 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
+                                      clipRule="evenodd"
+                                    />
+                                  </svg>
+                                ) : (
+                                  <svg
+                                    className="h-4 w-4"
+                                    fill="currentColor"
+                                    viewBox="0 0 20 20"
+                                  >
+                                    <path
+                                      fillRule="evenodd"
+                                      d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 0 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
+                                      clipRule="evenodd"
+                                    />
+                                  </svg>
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-medium text-[rgb(var(--color-text))]">
+                                  {issue.title}
+                                </p>
+                                <p className="text-[10px] text-[rgb(var(--color-text-tertiary))]">
+                                  {issue.detail}
+                                </p>
+                              </div>
+                            </div>
                             <button
                               type="button"
                               disabled={fixingAction != null}
                               onClick={async () => {
                                 if (fixingAction != null) return;
-                                setFixingAction("dep_node");
+                                setFixingAction(issue.fixAction);
                                 try {
                                   const result =
-                                    await window.devlauncher.setup.runAutomatedStep(
+                                    await window.devlauncher.health.fix(
                                       project.id,
-                                      "dep_node",
+                                      issue.fixAction,
                                     );
                                   if (result.success) {
-                                    await refreshSetupPlan();
-                                    await refreshHealthCheck();
-                                    window.dispatchEvent(
-                                      new CustomEvent("setup-updated"),
-                                    );
-                                    window.dispatchEvent(
-                                      new CustomEvent("health-updated"),
-                                    );
-                                  } else {
-                                    window.alert(
-                                      result.errorMessage ?? "Install failed",
-                                    );
+                                    if (issue.fixAction === "view_logs")
+                                      setDetailTab("logs");
+                                    else {
+                                      await refreshHealthCheck();
+                                      window.dispatchEvent(
+                                        new CustomEvent("health-updated"),
+                                      );
+                                    }
                                   }
                                 } finally {
                                   setFixingAction(null);
                                 }
                               }}
-                              className="rounded-[var(--radius-sm)] bg-[rgb(var(--color-danger))] px-3 py-1.5 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
+                              className="shrink-0 text-[10px] font-medium text-[rgb(var(--color-accent))] hover:underline disabled:opacity-50 disabled:pointer-events-none"
                             >
-                              Run install
+                              {issue.fixLabel}
                             </button>
                           </li>
-                        )}
-                        {projectHealth?.issues?.includes("failed_run") && (
-                          <li className="flex items-center gap-2 text-[rgb(var(--color-danger))]">
-                            <span
-                              className="h-2 w-2 rounded-full bg-[rgb(var(--color-danger))]"
-                              aria-hidden
-                            />
-                            Last run failed
-                          </li>
-                        )}
-                        {portConflict && (
-                          <li className="flex items-center gap-2 text-[rgb(var(--color-warning))]">
-                            <span
-                              className="h-2 w-2 rounded-full bg-[rgb(var(--color-warning))]"
-                              aria-hidden
-                            />
-                            Port {portConflict.port} in use
-                          </li>
-                        )}
+                        ))}
                       </ul>
                     </section>
                   )}
 
-                {/* Port conflict resolution */}
-                {portConflict && panelState === "idle" && (
-                  <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4">
-                    <p className="text-[13px] text-[rgb(var(--color-text))] mb-3">
-                      Port {portConflict.port} is already in use.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleResolvePortConflict("kill")}
-                        disabled={launching || portConflict.pid == null}
-                        className="min-h-[40px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
-                      >
-                        {launching ? "…" : "Kill process & continue"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleResolvePortConflict("nextPort")}
-                        disabled={launching}
-                        className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[13px] font-medium hover:bg-white/10 disabled:opacity-50"
-                      >
-                        Use next port
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPortConflict(null)}
-                        className="text-[13px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </section>
-                )}
-              </>
-            )}
+                  {/* Legacy health: when no detailed check issues but old flags set */}
+                  {healthCheckIssues.length === 0 &&
+                    (project.status === "missing" ||
+                      (projectHealth?.issues?.length ?? 0) > 0 ||
+                      portConflict) && (
+                      <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/40 bg-[rgb(var(--color-warning))]/5 px-4 py-3">
+                        <h3 className="text-[11px] font-medium text-[rgb(var(--color-warning))] mb-2">
+                          Health
+                        </h3>
+                        <ul className="space-y-2 text-[13px]">
+                          {project.status === "missing" && (
+                            <li className="flex items-center gap-2 text-[rgb(var(--color-danger))]">
+                              <span
+                                className="h-2 w-2 rounded-full bg-[rgb(var(--color-danger))]"
+                                aria-hidden
+                              />
+                              Broken path — folder not found
+                            </li>
+                          )}
+                          {projectHealth?.issues?.includes("missing_deps") && (
+                            <li className="flex items-center justify-between gap-3 flex-wrap">
+                              <span className="flex items-center gap-2 text-[rgb(var(--color-warning))]">
+                                <span
+                                  className="h-2 w-2 rounded-full bg-[rgb(var(--color-danger))]"
+                                  aria-hidden
+                                />
+                                node_modules missing
+                              </span>
+                              <button
+                                type="button"
+                                disabled={fixingAction != null}
+                                onClick={async () => {
+                                  if (fixingAction != null) return;
+                                  setFixingAction("dep_node");
+                                  try {
+                                    const result =
+                                      await window.devlauncher.setup.runAutomatedStep(
+                                        project.id,
+                                        "dep_node",
+                                      );
+                                    if (result.success) {
+                                      await refreshSetupPlan();
+                                      await refreshHealthCheck();
+                                      window.dispatchEvent(
+                                        new CustomEvent("setup-updated"),
+                                      );
+                                      window.dispatchEvent(
+                                        new CustomEvent("health-updated"),
+                                      );
+                                    } else {
+                                      window.alert(
+                                        result.errorMessage ?? "Install failed",
+                                      );
+                                    }
+                                  } finally {
+                                    setFixingAction(null);
+                                  }
+                                }}
+                                className="rounded-[var(--radius-sm)] bg-[rgb(var(--color-danger))] px-3 py-1.5 text-[12px] font-medium text-white hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
+                              >
+                                Run install
+                              </button>
+                            </li>
+                          )}
+                          {projectHealth?.issues?.includes("failed_run") && (
+                            <li className="flex items-center gap-2 text-[rgb(var(--color-danger))]">
+                              <span
+                                className="h-2 w-2 rounded-full bg-[rgb(var(--color-danger))]"
+                                aria-hidden
+                              />
+                              Last run failed
+                            </li>
+                          )}
+                          {portConflict && (
+                            <li className="flex items-center gap-2 text-[rgb(var(--color-warning))]">
+                              <span
+                                className="h-2 w-2 rounded-full bg-[rgb(var(--color-warning))]"
+                                aria-hidden
+                              />
+                              Port {portConflict.port} in use
+                            </li>
+                          )}
+                        </ul>
+                      </section>
+                    )}
+
+                  {/* Port conflict resolution */}
+                  {portConflict && panelState === "idle" && (
+                    <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4">
+                      <p className="text-[13px] text-[rgb(var(--color-text))] mb-3">
+                        Port {portConflict.port} is already in use.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleResolvePortConflict("kill")}
+                          disabled={launching || portConflict.pid == null}
+                          className="min-h-[40px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                        >
+                          {launching ? "…" : "Kill process & continue"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleResolvePortConflict("nextPort")}
+                          disabled={launching}
+                          className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[13px] font-medium hover:bg-white/10 disabled:opacity-50"
+                        >
+                          Use next port
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPortConflict(null)}
+                          className="text-[13px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
-    </div>
+      {blockerLaunchPrompt && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="blocker-launch-title"
+        >
+          <div className="max-w-md w-full rounded-[var(--radius-lg)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4 shadow-xl">
+            <h2
+              id="blocker-launch-title"
+              className="text-[14px] font-semibold text-[rgb(var(--color-text))]"
+            >
+              Local services may be missing
+            </h2>
+            <p className="mt-2 text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))]">
+              Setup detected dependencies that do not look ready on this
+              machine. The dev command may still start, but the app can fail or
+              show errors until you fix them.
+            </p>
+            <ul className="mt-3 space-y-2 text-[13px] text-[rgb(var(--color-text))]">
+              {blockerLaunchPrompt.blockers.map((b) => (
+                <li
+                  key={b.id}
+                  className="rounded-[var(--radius-sm)] bg-white/5 px-3 py-2"
+                >
+                  <span className="font-medium">{b.title}</span>
+                  {b.message ? (
+                    <span className="block text-[12px] text-[rgb(var(--color-text-secondary))] mt-0.5">
+                      {b.message}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  blockerLaunchPrompt.resolve(true);
+                  setBlockerLaunchPrompt(null);
+                }}
+                className="rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90"
+              >
+                Continue anyway
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  blockerLaunchPrompt.resolve(false);
+                  setBlockerLaunchPrompt(null);
+                }}
+                className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

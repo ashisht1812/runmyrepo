@@ -7,8 +7,8 @@
 /* Dashboard hero heading ({ run: "myrepo" }) */
 .hero-heading {
   text-align: center;
-  line-height: 1.15;
-  margin-bottom: 24px;
+  line-height: 1.08;
+  margin-bottom: 0;
 }
 
 /* — Design system: near-black premium dark theme — */
@@ -49,8 +49,18 @@
   /* Radius (consistent system) */
   --radius-sm: 6px;
   --radius-md: 10px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 9999px;
+
+  /* Depth */
+  --shadow-hero-card:
+    0 20px 56px -18px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.07),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.06);
+  --shadow-panel-card:
+    0 14px 44px -20px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.06),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.05);
+  --shadow-header: inset 0 -1px 0 0 rgb(255 255 255 / 0.05);
 
   /* Focus (accessibility) */
   --focus-ring: 2px solid rgb(var(--color-primary));
@@ -65,13 +75,14 @@
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background: rgb(var(--color-bg));
   color: rgb(var(--color-text));
   overflow: hidden;
   line-height: 1.5;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
 #root {
@@ -91,7 +102,32 @@ body {
 
 /* Smooth transitions for interactive elements */
 button, a, [role="button"], input, select, textarea {
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background-color 0.18s ease,
+    color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-animate-in {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
+  button,
+  a,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Dark-theme scrollbars (no bright native Windows scrollbars) */
@@ -141,12 +177,12 @@ button, a, [role="button"], input, select, textarea {
 .view-enter-active {
   opacity: 1;
   transform: translateY(0);
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes view-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -154,5 +190,44 @@ button, a, [role="button"], input, select, textarea {
   }
 }
 .view-animate-in {
-  animation: view-in 150ms ease forwards;
+  animation: view-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Settings: section switch (fade + slight rise) */
+@keyframes settings-section-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.settings-section-transition {
+  animation: settings-section-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Settings: system status — staggered lines */
+@keyframes settings-status-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.settings-status-line {
+  animation: settings-status-line-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-section-transition,
+  .settings-status-line {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

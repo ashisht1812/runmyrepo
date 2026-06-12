@@ -14,8 +14,14 @@ import {
   enrichPreviewOrMetaFailure,
   enrichSetupInstallFailure,
   ensureUserFacingError,
+  explainDotnetRestoreFailure,
+  RUNMYREPO_NOT_AT_FAULT,
 } from '@devlauncher/shared';
+import { getPrerequisiteInstruction } from '@devlauncher/shared/data/prerequisite-instructions';
+import { showLaunchError } from '../../lib/launch-error-toast';
 import { getPlainEnglishExplanation } from '../../lib/plain-english-explanation';
+import { PrerequisiteInstructionPanel } from '../setup/PrerequisiteInstructionPanel';
+import { RustCargoMissingActions } from '../setup/RustCargoMissingActions';
 
 /** Setup outcome and checklist from ClonePreview — outcome language, not passive confidence. */
 function getSetupConfidence(preview: ClonePreview): {
@@ -215,45 +221,198 @@ function formatPrereqDetail(steps: PrerequisiteStep[]): string {
     .join(' · ');
 }
 
+/** Default install line for the dependency step (no `cd`). Prefer the plan’s `installCommand` when set. */
+function defaultDependencyInstallCommand(
+  pm: string,
+  installCommand?: string,
+): string {
+  const ic = installCommand?.trim();
+  if (ic) return ic;
+  switch (pm) {
+    case 'uv':
+      return 'uv sync';
+    case 'poetry':
+      return 'poetry install';
+    case 'pip':
+      return 'python -m pip install -r requirements.txt';
+    case 'bundler':
+      return 'bundle install';
+    case 'composer':
+      return 'composer install';
+    case 'dotnet':
+    case 'nuget':
+      return 'dotnet restore';
+    case 'go':
+      return 'go mod download';
+    case 'cargo':
+      return 'cargo fetch';
+    case 'bun':
+      return 'bun install';
+    case 'pnpm':
+      return 'pnpm install';
+    case 'yarn':
+      return 'yarn install';
+    case 'npm':
+    default:
+      return 'npm install';
+  }
+}
+
+function manualInstallCommandLine(
+  projectPath: string,
+  pm: string,
+  installCommand?: string,
+): string {
+  return `cd "${projectPath}" && ${defaultDependencyInstallCommand(pm, installCommand)}`;
+}
+
 function getInstallErrorGuidance(
   errorMessage: string,
   packageManager: string | undefined,
   projectPath: string,
-  retryCount: number
+  retryCount: number,
+  installCommandFromStep?: string,
 ): { headline: string; detail: string; manualCommand: string; showManual: boolean } {
   const pm = packageManager || 'npm';
-  const installCmd = pm === 'pnpm' ? 'pnpm install' : pm === 'yarn' ? 'yarn install' : 'npm install';
+  const installCmdLine = manualInstallCommandLine(
+    projectPath,
+    pm,
+    installCommandFromStep,
+  );
   const e = errorMessage.toLowerCase();
 
+  /** Windows cmd: 'uv' is not recognized as an internal or external command */
+  const uvMissingOnPath =
+    pm === 'uv' &&
+    (e.includes('not recognized') ||
+      e.includes('not found') ||
+      e.includes('cannot find') ||
+      e.includes('is not recognized'));
+  if (uvMissingOnPath) {
+    return {
+      headline: 'uv is not installed or not on your PATH',
+      detail:
+        'This project uses Astral uv (uv.lock). Install uv: https://docs.astral.sh/uv/getting-started/installation/ — on Windows try: PowerShell `irm https://astral.sh/uv/install.ps1 | iex`, or `pip install uv`, or `winget install astral-sh.uv`. Open a new terminal, then run the command below in the project folder.',
+      manualCommand: installCmdLine,
+      showManual: true,
+    };
+  }
+
+  if (pm === 'dotnet') {
+    const core = errorMessage
+      .split(RUNMYREPO_NOT_AT_FAULT)[0]
+      .split(/\n\nWhat to do:/)[0]
+      .trim();
+    const fromLog = explainDotnetRestoreFailure(core);
+    if (fromLog) {
+      return {
+        headline: fromLog.headline,
+        detail: fromLog.detail,
+        manualCommand: `cd "${projectPath}" && dotnet restore`,
+        showManual: true,
+      };
+    }
+    const paras = core.split(/\n\n+/).filter(Boolean);
+    if (paras.length >= 2 && /dotnet\.microsoft\.com\/download/i.test(core)) {
+      return {
+        headline: paras[0].trim(),
+        detail: paras.slice(1).join('\n\n').trim(),
+        manualCommand: `cd "${projectPath}" && dotnet restore`,
+        showManual: true,
+      };
+    }
+  }
+
   if (retryCount < 1) {
-    return { headline: errorMessage, detail: '', manualCommand: installCmd, showManual: false };
+    return {
+      headline: errorMessage,
+      detail: '',
+      manualCommand: installCmdLine,
+      showManual: false,
+    };
   }
 
   if (e.includes('waiting for') && e.includes('to be installed')) {
     const pmName = e.includes('pnpm') ? 'pnpm' : e.includes('yarn') ? 'yarn' : pm;
-    const installPm = pmName === 'pnpm' ? 'npm install -g pnpm' : 'npm install -g yarn';
+    if (pmName === 'dotnet' || e.includes('.net sdk')) {
+      return {
+        headline: '.NET SDK is required before setup can continue',
+        detail:
+          'Install the SDK version required by this repository from https://dotnet.microsoft.com/download, then run the command below to verify and click Retry.',
+        manualCommand: 'dotnet --list-sdks',
+        showManual: true,
+      };
+    }
+    if (pmName !== 'pnpm' && pmName !== 'yarn') {
+      return {
+        headline: `${pmName} prerequisite is required before install can continue`,
+        detail: `Install ${pmName} on this machine, then run the command below to verify and click Retry.`,
+        manualCommand: `${pmName} --version`,
+        showManual: true,
+      };
+    }
     return {
       headline: `${pmName} is required but could not be auto-installed`,
-      detail: `Open a terminal and run the command below to install ${pmName}, then click Retry.`,
-      manualCommand: installPm,
+      detail: `Open a terminal and run the command below (Node ships with Corepack), or use npm install -g ${pmName}, then click Retry.`,
+      manualCommand: 'corepack enable && corepack install',
       showManual: true,
     };
   }
 
-  if (e.includes('eacces') || e.includes('permission') || e.includes('eperm')) {
+  if (e.includes('no write permission for')) {
     return {
       headline: 'Permission denied during install',
-      detail: 'Try running the install command manually with elevated permissions.',
-      manualCommand: process.platform === 'win32' ? `cd "${projectPath}" && ${installCmd}` : `cd "${projectPath}" && sudo ${installCmd}`,
+      detail: 'The project folder is not writable. Move it to a writable directory or run the install command in an elevated terminal.',
+      manualCommand: installCmdLine,
       showManual: true,
     };
   }
 
-  if (e.includes('network') || e.includes('enotfound') || e.includes('etimedout') || e.includes('fetch failed')) {
+  if (
+    e.includes('.net sdk') ||
+    e.includes('netsdk') ||
+    e.includes('dotnet.microsoft.com/download')
+  ) {
+    return {
+      headline: 'Install required .NET SDK',
+      detail:
+        'This repository needs a newer .NET SDK than what is installed. Install the required SDK from https://dotnet.microsoft.com/download, verify with `dotnet --list-sdks`, then click Retry.',
+      manualCommand: 'dotnet --list-sdks',
+      showManual: true,
+    };
+  }
+
+  if (
+    e.includes('eunsupportedprotocol') ||
+    e.includes('unsupported url type') ||
+    (e.includes('workspace:') && e.includes('unsupported'))
+  ) {
+    return {
+      headline: 'This monorepo uses workspace: dependencies — use pnpm or Yarn',
+      detail:
+        'npm cannot install `workspace:*` links. From the project folder run `corepack enable && corepack install` then `pnpm install` (most monorepos), or use Yarn if the repo uses Yarn Berry.',
+      manualCommand: `cd "${projectPath}" && corepack enable && corepack install && pnpm install`,
+      showManual: true,
+    };
+  }
+
+  const looksLikeNetworkFailure =
+    e.includes('enotfound') ||
+    e.includes('etimedout') ||
+    e.includes('econnrefused') ||
+    e.includes('econnreset') ||
+    e.includes('getaddrinfo') ||
+    e.includes('fetch failed') ||
+    e.includes('socket hang up');
+  if (looksLikeNetworkFailure) {
+    const netDetail =
+      pm === 'npm' || pm === 'pnpm' || pm === 'yarn'
+        ? 'Check your internet connection, then click Retry. If behind a proxy, configure npm/pnpm proxy settings.'
+        : 'Check your internet connection and proxy settings, then click Retry.';
     return {
       headline: 'Network error during install',
-      detail: 'Check your internet connection, then click Retry. If behind a proxy, configure npm/pnpm proxy settings.',
-      manualCommand: installCmd,
+      detail: netDetail,
+      manualCommand: installCmdLine,
       showManual: false,
     };
   }
@@ -262,7 +421,7 @@ function getInstallErrorGuidance(
     return {
       headline: 'Install timed out',
       detail: 'The package manager may be waiting for input or a download is stuck. Open a terminal in the project folder and run the install manually.',
-      manualCommand: installCmd,
+      manualCommand: installCmdLine,
       showManual: true,
     };
   }
@@ -270,7 +429,7 @@ function getInstallErrorGuidance(
   return {
     headline: 'Automatic install failed',
     detail: 'Open a terminal in the project folder and run the install command manually. Once complete, click Retry to continue setup.',
-    manualCommand: installCmd,
+    manualCommand: installCmdLine,
     showManual: true,
   };
 }
@@ -383,6 +542,13 @@ export function CloneFlowView({
   const [stepProgressTotal, setStepProgressTotal] = useState<number | null>(null);
   const [depsRetryCount, setDepsRetryCount] = useState(0);
   const [depsErrorMessage, setDepsErrorMessage] = useState<string>('');
+  /** Unenriched installer message — must not include our "What to do" footer or guidance mis-classifies (e.g. false "network error"). */
+  const [depsErrorRawForGuidance, setDepsErrorRawForGuidance] = useState<string>('');
+  /** Which dependency step failed (e.g. dep_dotnet)—required so guidance uses the right package manager, not the first dep in the plan. */
+  const [depsFailedStepId, setDepsFailedStepId] = useState<string | null>(null);
+  const [depsErrorCode, setDepsErrorCode] = useState<string | null>(null);
+  const [cloneDotnetRechecking, setCloneDotnetRechecking] = useState(false);
+  const [cloneDotnetRecheckError, setCloneDotnetRecheckError] = useState<string | null>(null);
   const [envStepBlocking, setEnvStepBlocking] = useState(false);
   const [runEnabled, setRunEnabled] = useState(false);
   const [existingRepo, setExistingRepo] = useState<{ projectId: string; path: string } | null>(null);
@@ -409,6 +575,14 @@ export function CloneFlowView({
 
   installingStepIdRef.current = installingStepId;
 
+  useEffect(() => {
+    const detail = { projectId: projectId ?? null } as { projectId: string | null };
+    window.dispatchEvent(new CustomEvent('devlauncher:setup-logs-focus', { detail }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('devlauncher:setup-logs-focus', { detail: { projectId: null } }));
+    };
+  }, [projectId]);
+
   if (projectId && setupPlan && cloned && pipelineStartedAtRef.current == null) {
     pipelineStartedAtRef.current = Date.now();
   }
@@ -434,10 +608,43 @@ export function CloneFlowView({
     return () => clearInterval(interval);
   }, [installingStepId]);
 
+  const handleCloneDotnetRecheck = useCallback(async () => {
+    if (!projectId) return;
+    setCloneDotnetRechecking(true);
+    setCloneDotnetRecheckError(null);
+    try {
+      const p = await window.devlauncher.setup.recheckPrerequisites(projectId);
+      const nextPlan = p ?? (await window.devlauncher.setup.getPlan(projectId));
+      if (nextPlan) setSetupPlan(nextPlan);
+      const step = nextPlan?.steps.find((s) => s.id === 'prereq_dotnet');
+      if (step?.status === 'fail' || step?.status === 'warning') {
+        const instr = getPrerequisiteInstruction('prereq_dotnet');
+        setCloneDotnetRecheckError(
+          `Still not detected. Make sure ${instr?.title ?? '.NET SDK'} is installed and restart your terminal.`,
+        );
+      }
+    } catch {
+      setCloneDotnetRecheckError('Re-check failed. Try again.');
+    } finally {
+      setCloneDotnetRechecking(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!cloneDotnetRecheckError) return;
+    const t = setTimeout(() => setCloneDotnetRecheckError(null), 5000);
+    return () => clearTimeout(t);
+  }, [cloneDotnetRecheckError]);
+
   const installProjectDependencies = useCallback(async (plan: SetupPlan) => {
     if (!projectId) return;
     if (depsInstallInFlightRef.current) return;
     depsInstallInFlightRef.current = true;
+    setDepsFailedStepId(null);
+    setDepsErrorCode(null);
+    setDepsErrorMessage('');
+    setDepsErrorRawForGuidance('');
+    setCloneDotnetRecheckError(null);
     try {
       let currentPlan = plan;
       const depSteps = currentPlan.steps.filter((s) => s.kind === 'dependency') as DependencyStep[];
@@ -453,6 +660,8 @@ export function CloneFlowView({
           setInstallingStepId(null);
           setStepProgressCount(null);
           setStepProgressTotal(null);
+          setDepsFailedStepId(dep.id);
+          setDepsErrorCode(result.errorCode ?? null);
           const errMsg = enrichSetupInstallFailure(
             result.errorMessage ?? 'Install failed',
           );
@@ -747,7 +956,7 @@ export function CloneFlowView({
       if (installingStepIdRef.current && stepId === installingStepIdRef.current) {
         setStepProgressMsg(message);
         if (count !== undefined) setStepProgressCount(count);
-        if (total !== undefined) setStepProgressTotal(total);
+        if (total !== undefined) setStepProgressTotal(total === null ? null : total);
       }
     });
     return unsub;
@@ -760,7 +969,12 @@ export function CloneFlowView({
   }, []);
 
   const handleRun = useCallback(() => {
-    if (!projectId) return;
+    if (!projectId) {
+      showLaunchError(
+        'Project ID is missing on this screen. Use “Back to dashboard”, open the project from the list, and run it from there.',
+      );
+      return;
+    }
     onRunProject?.(projectId);
     onSelectProject(projectId);
     onClose();
@@ -1349,15 +1563,52 @@ export function CloneFlowView({
                   detail={formatPrereqDetail(setupPlan?.steps.filter((s) => s.kind === 'prerequisite') as PrerequisiteStep[] ?? [])}
                 />
                 {pipelineStep === 'deps_error' ? (() => {
-                  const depStep = setupPlan?.steps.find((s) => s.kind === 'dependency') as DependencyStep | undefined;
-                  const guidance = getInstallErrorGuidance(depsErrorMessage, depStep?.packageManager, destination, depsRetryCount);
+                  const failedDep = depsFailedStepId
+                    ? (setupPlan?.steps.find((s) => s.id === depsFailedStepId) as DependencyStep | undefined)
+                    : undefined;
+                  const depStep =
+                    failedDep ?? (setupPlan?.steps.find((s) => s.kind === 'dependency') as DependencyStep | undefined);
+                  const guidanceSource =
+                    depsErrorRawForGuidance.trim() ||
+                    depsErrorMessage.split(/\n\nWhat to do:/)[0]?.trim() ||
+                    depsErrorMessage;
+                  const guidance = getInstallErrorGuidance(
+                    guidanceSource,
+                    depStep?.packageManager,
+                    destination,
+                    depsRetryCount,
+                    depStep?.installCommand,
+                  );
+                  const showDotnetSetupHelp =
+                    Boolean(setupPlan) &&
+                    (failedDep?.packageManager === 'dotnet' || failedDep?.id === 'dep_dotnet');
+                  const showRustCargoHelp = depsErrorCode === 'rust_cargo_missing';
+                  const dotnetInstruction = showDotnetSetupHelp ? getPrerequisiteInstruction('prereq_dotnet') : null;
+                  const dotnetPrereqStep =
+                    showDotnetSetupHelp && setupPlan
+                      ? (setupPlan.steps.find(
+                          (s): s is PrerequisiteStep => s.kind === 'prerequisite' && s.id === 'prereq_dotnet',
+                        ) ?? ({
+                          id: 'prereq_dotnet',
+                          kind: 'prerequisite' as const,
+                          title: '.NET SDK',
+                          status: 'fail' as const,
+                          actionType: 'guide' as const,
+                        } satisfies PrerequisiteStep))
+                      : null;
                   return (
                     <div className="rounded-md border border-[rgb(var(--color-danger))]/40 bg-[rgb(var(--color-danger))]/5 px-3 py-2.5">
                       <div className="flex items-start gap-3">
                         <span className="shrink-0 mt-0.5 text-[rgb(var(--color-danger))]">✕</span>
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Install dependencies</p>
+                            <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">
+                              {showRustCargoHelp
+                                ? 'Install blocked — Rust / cargo not found'
+                                : showDotnetSetupHelp
+                                  ? '.NET dependencies (NuGet restore)'
+                                  : 'Install dependencies'}
+                            </p>
                             <button
                               type="button"
                               onClick={() => {
@@ -1365,6 +1616,9 @@ export function CloneFlowView({
                                   if (!projectId) return;
                                   setStepProgressMsg('');
                                   setDepsErrorMessage('');
+                                  setDepsErrorRawForGuidance('');
+                                  setDepsErrorCode(null);
+                                  setDepsFailedStepId(null);
                                   setInstallingStepId(null);
                                   depsInstallInFlightRef.current = false;
                                   setPipelineStep('deps');
@@ -1395,6 +1649,23 @@ export function CloneFlowView({
                               {guidance.detail}
                             </p>
                           )}
+                          {showDotnetSetupHelp && dotnetInstruction && dotnetPrereqStep && setupPlan && (
+                            <div className="pt-1">
+                              <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[rgb(var(--color-text-tertiary))]">
+                                Setup help (same as project settings)
+                              </p>
+                              <PrerequisiteInstructionPanel
+                                step={dotnetPrereqStep}
+                                instruction={dotnetInstruction}
+                                plan={setupPlan}
+                                rechecking={cloneDotnetRechecking}
+                                recheckError={cloneDotnetRecheckError}
+                                onRecheck={() => void handleCloneDotnetRecheck()}
+                                onOpenUrl={(url) => void window.devlauncher.launch.openUrl(url)}
+                              />
+                            </div>
+                          )}
+                          {showRustCargoHelp && <RustCargoMissingActions />}
                           {guidance.showManual && (
                             <div className="space-y-2 pt-1">
                               <div className="flex items-center gap-2">

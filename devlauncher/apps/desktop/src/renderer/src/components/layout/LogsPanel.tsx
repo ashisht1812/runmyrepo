@@ -1,8 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import type { RunningInstance } from "@devlauncher/shared";
+import { useAdaptivePollMs } from "../../lib/use-adaptive-poll-ms";
 
-const LOG_POLL_MS = 800;
+const LOG_POLL_MS_VISIBLE = 1200;
+const LOG_POLL_MS_HIDDEN = 4500;
 const MAX_CACHED_LINES = 500;
+const PEEK_PX = 44;
 const ERROR_LINE_REGEX =
   /error|Error|ERROR|failed|Failed|FAILED|exception|Exception|EXCEPTION|EADDRINUSE|ECONNREFUSED/i;
 
@@ -32,37 +35,65 @@ function useLastLogsCache() {
   return { get, set, clear };
 }
 
-export function LogsPanel() {
+const SETUP_LOGS_EVENT = "devlauncher:setup-logs-focus";
+
+type LogsPanelProps = {
+  /** Sidebar selection: tail setup/install logs keyed by project id when nothing is running. */
+  focusProjectId?: string | null;
+};
+
+export function LogsPanel({ focusProjectId = null }: LogsPanelProps) {
+  const logPollMs = useAdaptivePollMs(LOG_POLL_MS_VISIBLE, LOG_POLL_MS_HIDDEN);
   const [runningInstances, setRunningInstances] = useState<RunningInstance[]>(
     [],
   );
-  const [expanded, setExpanded] = useState(false);
+  /** Clone/setup pipeline writes install logs under project id; tail this while a clone flow owns the project. */
+  const [setupLogProjectId, setSetupLogProjectId] = useState<string | null>(
+    null,
+  );
+  /** Slide-up drawer: collapsed peek bar by default; expands on tap or open-logs event. */
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<FilterMode>("all");
   const [liveTail, setLiveTail] = useState("");
   const [copyStatus, setCopyStatus] = useState<"idle" | "ok" | "fail">("idle");
   const cache = useLastLogsCache();
-  const lastActiveInstanceIdRef = useRef<string | null>(null);
+  const lastLogSourceIdRef = useRef<string | null>(null);
 
-  // Pick which instance to show logs for: first running/starting, else last active (for cached).
-  // Do not use project IDs here — logs.tail is keyed by process instance id only.
-  const activeInstanceId =
-    runningInstances.find(
-      (r) => r.status === "running" || r.status === "starting",
-    )?.id ?? lastActiveInstanceIdRef.current;
+  const runningInstance = runningInstances.find(
+    (r) => r.status === "running" || r.status === "starting",
+  );
+  const runningInstanceId = runningInstance?.id ?? null;
+
+  const logSourceId =
+    setupLogProjectId ??
+    runningInstanceId ??
+    focusProjectId ??
+    lastLogSourceIdRef.current;
+
   const isLive = Boolean(
-    activeInstanceId &&
-    runningInstances.some(
-      (r) =>
-        r.id === activeInstanceId &&
-        (r.status === "running" || r.status === "starting"),
-    ),
+    logSourceId &&
+      runningInstanceId &&
+      logSourceId === runningInstanceId &&
+      runningInstances.some(
+        (r) =>
+          r.id === runningInstanceId &&
+          (r.status === "running" || r.status === "starting"),
+      ),
   );
 
   useEffect(() => {
-    if (activeInstanceId) lastActiveInstanceIdRef.current = activeInstanceId;
-  }, [activeInstanceId]);
+    const onSetupFocus = (ev: Event) => {
+      const d = (ev as CustomEvent<{ projectId: string | null }>).detail;
+      setSetupLogProjectId(d?.projectId ?? null);
+    };
+    window.addEventListener(SETUP_LOGS_EVENT, onSetupFocus);
+    return () => window.removeEventListener(SETUP_LOGS_EVENT, onSetupFocus);
+  }, []);
 
-  // Subscribe to launch state
+  useEffect(() => {
+    if (logSourceId) lastLogSourceIdRef.current = logSourceId;
+  }, [logSourceId]);
+
   useEffect(() => {
     const load = async () => {
       const list = await window.devlauncher.launch.listAll();
@@ -77,9 +108,8 @@ export function LogsPanel() {
     };
   }, []);
 
-  // Poll logs for active instance; update cache; auto-expand when running and we have output
   useEffect(() => {
-    if (!activeInstanceId) {
+    if (!logSourceId) {
       setLiveTail("");
       return;
     }
@@ -87,56 +117,56 @@ export function LogsPanel() {
     const poll = async () => {
       if (cancelled) return;
       try {
-        const tail = await window.devlauncher.logs.tail(activeInstanceId, 500);
+        const tail = await window.devlauncher.logs.tail(logSourceId, 500);
         if (cancelled) return;
         setLiveTail(tail);
-        cache.set(activeInstanceId, tail);
+        cache.set(logSourceId, tail);
       } catch {
         if (!cancelled) setLiveTail("");
       }
     };
     void poll();
-    const t = setInterval(poll, LOG_POLL_MS);
+    const t = setInterval(poll, logPollMs);
     return () => {
       cancelled = true;
       clearInterval(t);
     };
-  }, [activeInstanceId, cache]);
+  }, [logSourceId, cache, logPollMs]);
 
-  // Auto-expand when a run starts (live)
   useEffect(() => {
-    if (isLive) setExpanded(true);
-  }, [isLive]);
+    const onOpen = () => setDrawerOpen(true);
+    window.addEventListener("devlauncher:open-logs", onOpen);
+    return () => window.removeEventListener("devlauncher:open-logs", onOpen);
+  }, []);
 
-  const displayText = activeInstanceId
-    ? liveTail || cache.get(activeInstanceId)
+  const displayText = logSourceId
+    ? liveTail || cache.get(logSourceId)
     : "";
   const lines = displayText ? displayText.split("\n") : [];
   const filteredLines =
     filter === "errors"
       ? lines.filter((line) => ERROR_LINE_REGEX.test(line))
       : lines;
-  /** Strip [stdout] / [stderr] prefix so log content is cleaner in the UI. */
   const stripLogPrefix = (line: string) =>
     line.replace(/^\[(?:stdout|stderr)\]\s*/, "");
   const displayContent = filteredLines.map(stripLogPrefix).join("\n");
 
   const containerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!displayContent || !containerRef.current) return;
+    if (!displayContent || !containerRef.current || !drawerOpen) return;
     containerRef.current.scrollTop = containerRef.current.scrollHeight;
-  }, [displayContent]);
+  }, [displayContent, drawerOpen]);
 
   const handleClear = useCallback(async () => {
-    if (!activeInstanceId) return;
-    cache.clear(activeInstanceId);
+    if (!logSourceId) return;
+    cache.clear(logSourceId);
     setLiveTail("");
     try {
-      await window.devlauncher.logs.clear(activeInstanceId);
+      await window.devlauncher.logs.clear(logSourceId);
     } catch {
       // no-op
     }
-  }, [activeInstanceId, cache]);
+  }, [logSourceId, cache]);
 
   const handleCopy = useCallback(async () => {
     try {
@@ -150,109 +180,143 @@ export function LogsPanel() {
   }, [displayContent]);
 
   const hasContent = displayContent.length > 0;
-  const isEmpty = !activeInstanceId && !hasContent;
+  const isEmpty = !logSourceId && !hasContent;
+
+  const toggleDrawer = useCallback(() => {
+    setDrawerOpen((o) => !o);
+  }, []);
 
   return (
-    <footer className="shrink-0 border-t border-[rgb(var(--color-border))] bg-[rgb(var(--color-sidebar))]">
-      <div
-        className="flex min-h-[44px] items-center gap-3 px-4 py-2"
-        role="button"
-        tabIndex={0}
-        onClick={() => setExpanded((e) => !e)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            setExpanded((e) => !e);
-          }
-        }}
-        aria-expanded={expanded}
-        aria-label="Logs panel"
+    <>
+      {drawerOpen && (
+        <button
+          type="button"
+          className="fixed inset-0 z-[48] bg-black/35 backdrop-blur-[1px] transition-opacity duration-300 ease-out"
+          aria-label="Close logs drawer"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+      <footer
+        className={`fixed bottom-0 left-0 right-0 z-[50] flex flex-col overflow-hidden border-t border-white/[0.07] bg-[rgb(var(--color-sidebar))]/88 backdrop-blur-xl shadow-[0_-12px_48px_-16px_rgb(0_0_0_/_0.55)] transition-[max-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          drawerOpen
+            ? "max-h-[min(42vh,400px)]"
+            : ""
+        }`}
+        style={drawerOpen ? undefined : { maxHeight: PEEK_PX }}
       >
-        <span
-          className={`inline-block transition-transform ${expanded ? "rotate-90" : ""}`}
-          aria-hidden
+        <div
+          className={`flex h-11 shrink-0 cursor-pointer items-center gap-3 px-4 transition-colors duration-200 ease-out hover:bg-white/[0.04] active:scale-[0.995] ${
+            drawerOpen ? "border-b border-white/[0.05] bg-white/[0.02]" : ""
+          }`}
+          role="button"
+          tabIndex={0}
+          onClick={toggleDrawer}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              toggleDrawer();
+            }
+          }}
+          aria-expanded={drawerOpen}
+          aria-label={drawerOpen ? "Collapse logs" : "Expand logs"}
         >
-          ▶
-        </span>
-        <span className="text-[12px] font-medium tracking-[0.3px] text-[rgb(var(--color-text-tertiary))]">
-          Logs
-        </span>
-        {isEmpty && (
-          <span className="hidden text-[10px] text-[rgb(var(--color-text-tertiary))] sm:inline max-w-[200px] truncate sm:max-w-none">
-            · Output appears when you run a project
+          <span
+            className={`inline-block text-[rgb(var(--color-text-tertiary))] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              drawerOpen ? "rotate-90" : ""
+            }`}
+            aria-hidden
+          >
+            ▶
           </span>
-        )}
-        {isLive && (
-          <span className="rounded bg-[rgb(var(--color-success-bg))] px-2 py-0.5 text-[11px] font-medium text-[rgb(var(--color-success))]">
-            Live
+          <span className="text-[12px] font-semibold tracking-wide text-[rgb(var(--color-text-secondary))]">
+            Logs
           </span>
-        )}
-        {expanded && (
-          <>
-            <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setFilter("all")}
-                className={`min-h-[32px] rounded px-2.5 text-[12px] font-medium ${
-                  filter === "all"
-                    ? "bg-[rgb(var(--color-primary))] text-white"
-                    : "text-[rgb(var(--color-text-secondary))] hover:bg-black/5"
-                }`}
+          {!drawerOpen && isLive && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[rgb(var(--color-success))]/15 px-2 py-0.5 text-[10px] font-medium text-[rgb(var(--color-success))]">
+              <span
+                className="h-1.5 w-1.5 animate-pulse rounded-full bg-[rgb(var(--color-success))]"
+                aria-hidden
+              />
+              Live
+            </span>
+          )}
+          {!drawerOpen && setupLogProjectId && !isLive && (
+            <span className="hidden text-[10px] text-[rgb(var(--color-accent))]/90 sm:inline">
+              Setup
+            </span>
+          )}
+          {!drawerOpen && !isLive && !setupLogProjectId && (
+            <span className="hidden text-[10px] text-[rgb(var(--color-text-tertiary))]/70 sm:inline">
+              Tap for output
+            </span>
+          )}
+          {drawerOpen && (
+            <>
+              <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  onClick={() => setFilter("all")}
+                  className={`min-h-[32px] rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 ${
+                    filter === "all"
+                      ? "bg-[rgb(var(--color-primary))] text-white shadow-sm"
+                      : "text-[rgb(var(--color-text-secondary))] hover:bg-white/[0.06]"
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilter("errors")}
+                  className={`min-h-[32px] rounded-lg px-2.5 text-[12px] font-medium transition-colors duration-150 ${
+                    filter === "errors"
+                      ? "bg-[rgb(var(--color-primary))] text-white shadow-sm"
+                      : "text-[rgb(var(--color-text-secondary))] hover:bg-white/[0.06]"
+                  }`}
+                >
+                  Errors only
+                </button>
+              </div>
+              <div
+                className="ml-auto flex items-center gap-2"
+                onClick={(e) => e.stopPropagation()}
               >
-                All
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter("errors")}
-                className={`min-h-[32px] rounded px-2.5 text-[12px] font-medium ${
-                  filter === "errors"
-                    ? "bg-[rgb(var(--color-primary))] text-white"
-                    : "text-[rgb(var(--color-text-secondary))] hover:bg-black/5"
-                }`}
-              >
-                Errors only
-              </button>
-            </div>
-            <div
-              className="ml-auto flex items-center gap-2"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={handleClear}
-                disabled={!hasContent}
-                className="min-h-[32px] rounded px-3 text-[12px] font-medium text-[rgb(var(--color-text-secondary))] hover:bg-black/5 hover:text-[rgb(var(--color-text))] disabled:opacity-50 disabled:pointer-events-none"
-              >
-                Clear logs
-              </button>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="min-h-[32px] rounded px-3 text-[12px] font-medium text-[rgb(var(--color-text-secondary))] hover:bg-black/5 hover:text-[rgb(var(--color-text))]"
-              >
-                {copyStatus === "ok"
-                  ? "Copied"
-                  : copyStatus === "fail"
-                    ? "Copy failed"
-                    : "Copy logs"}
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-      {expanded && (
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  disabled={!hasContent}
+                  className="min-h-[32px] rounded-lg px-3 text-[12px] font-medium text-[rgb(var(--color-text-secondary))] transition-colors hover:bg-white/[0.06] hover:text-[rgb(var(--color-text))] disabled:pointer-events-none disabled:opacity-45"
+                >
+                  Clear logs
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="min-h-[32px] rounded-lg px-3 text-[12px] font-medium text-[rgb(var(--color-text-secondary))] transition-colors hover:bg-white/[0.06] hover:text-[rgb(var(--color-text))]"
+                >
+                  {copyStatus === "ok"
+                    ? "Copied"
+                    : copyStatus === "fail"
+                      ? "Copy failed"
+                      : "Copy logs"}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
         <div
           ref={containerRef}
-          className="max-h-[220px] overflow-auto border-t border-[rgb(var(--color-border-subtle))] bg-[rgb(var(--color-bg))] px-4 py-3 font-mono text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))]"
+          className="min-h-0 flex-1 overflow-auto bg-[rgb(var(--color-bg))]/50 px-4 py-3 font-mono text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))]"
         >
           {isEmpty ? (
             <div className="space-y-2 text-[rgb(var(--color-text-secondary))]">
               <p className="text-[13px] text-[rgb(var(--color-text))]">
-                Logs will appear here when a project runs.
+                Logs appear when you run a project or when setup installs
+                dependencies (clone pipeline).
               </p>
-              <p className="text-[12px] text-[rgb(var(--color-text-tertiary))]">
-                Nothing is wrong — this panel stays empty until you start an app
-                from runmyrepo. Then stdout and stderr stream in live.
+              <p className="text-[12px] text-[rgb(var(--color-text-tertiary))]/85">
+                Open this drawer during install to see npm/pnpm output. Nothing
+                is wrong when it&apos;s empty and nothing is running.
               </p>
             </div>
           ) : !hasContent ? (
@@ -281,7 +345,7 @@ export function LogsPanel() {
             </pre>
           )}
         </div>
-      )}
-    </footer>
+      </footer>
+    </>
   );
 }

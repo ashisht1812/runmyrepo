@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, type KeyboardEvent } from 'react';
 import type { Project, ProjectSession, RunningInstance, ProjectHealth, HealthCheckIssue, ScanRoot } from '@devlauncher/shared';
+import { heuristicClonePreview, detectedStackPhrase } from '../../lib/clone-url-heuristic';
 import { relativeTime, getProjectDisplayName, truncateWithEllipsis, isBareDriveOrGhostProject } from '../../lib/utils';
 
 const MAX_SCAN_ROOTS = 10;
@@ -15,24 +16,26 @@ function isSystemDriveBare(p: string): boolean {
 }
 
 function CloneHeroCard({
-  showGlow,
   cloneUrlInput,
   onCloneUrlChange,
   cloneUrlError,
   cloneSubmitting,
-  onSubmit,
+  onSubmitFull,
+  onPreviewSubmit,
   onKeyDown,
 }: {
-  showGlow: boolean;
   cloneUrlInput: string;
   onCloneUrlChange: (value: string) => void;
   cloneUrlError: string | null;
   cloneSubmitting: boolean;
-  onSubmit: () => void;
+  onSubmitFull: () => void;
+  onPreviewSubmit: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
 }) {
   const [whatHappensOpen, setWhatHappensOpen] = useState(false);
   const [repoHelpOpen, setRepoHelpOpen] = useState(false);
+  const preview = useMemo(() => heuristicClonePreview(cloneUrlInput), [cloneUrlInput]);
+  const hasUrl = Boolean(cloneUrlInput.trim());
 
   useEffect(() => {
     if (!whatHappensOpen && !repoHelpOpen) return;
@@ -46,58 +49,49 @@ function CloneHeroCard({
     return () => window.removeEventListener('keydown', onKey);
   }, [whatHappensOpen, repoHelpOpen]);
 
+  const githubMarkIcon = (
+    <svg className="h-5 w-5 shrink-0 text-[rgb(var(--color-text-secondary))]" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.416-4.042-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+  );
+
   return (
     <>
-      <section className="relative mb-8">
-        {showGlow && (
-          <div
-            className="absolute inset-0 pointer-events-none rounded-[var(--radius-xl)] opacity-40"
-            style={{
-              background:
-                'radial-gradient(ellipse 80% 60% at 50% 0%, rgb(var(--color-accent) / 0.15), transparent 70%)',
-            }}
-            aria-hidden
-          />
-        )}
-        <div
-          className="relative rounded-[var(--radius-xl)] bg-[rgb(var(--color-surface))] p-6 sm:p-8"
-          style={{ border: '0.5px solid rgba(255,255,255,0.07)', boxShadow: '0 0 0 1px rgba(255,255,255,0.05)' }}
-        >
-
-          <h1 className="hero-heading text-center font-mono text-[48px] sm:text-[52px] leading-tight tracking-tight">
-            <span className="text-[#64748B]">{'{ '}</span>
-            <span className="text-[#F1F5F9] font-semibold">run</span>
-            <span className="text-[#64748B]">:</span>
-            <span className="text-[#22C55E]">{'"myrepo"'}</span>
-            <span className="text-[#64748B]">{' }'}</span>
+      <section className="relative mb-5">
+        <div className="mb-3">
+          <h1 className="hero-heading text-center font-mono text-[28px] sm:text-[34px] leading-tight tracking-tight">
+            <span className="text-[rgb(var(--color-text-tertiary))]/75">{'{ '}</span>
+            <span className="text-[rgb(var(--color-text))] font-semibold">run</span>
+            <span className="text-[rgb(var(--color-text-tertiary))]/75">:</span>
+            <span className="text-[rgb(var(--color-success))]">{'"myrepo"'}</span>
+            <span className="text-[rgb(var(--color-text-tertiary))]/75">{' }'}</span>
           </h1>
-          <p className="mt-2 text-[14px] text-[rgb(var(--color-text-secondary))]">
-            We will: clone the repo · install dependencies · configure environment · start the app
+          <p className="mx-auto mt-1.5 max-w-xl text-center text-[0.9rem] text-[rgb(var(--color-text-tertiary))]">
+            Clone · Install · Config · Start
           </p>
-          <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[rgb(var(--color-text-secondary))]">
-            <span className="font-medium text-[rgb(var(--color-text))]">No manual setup</span>
-            <span className="text-[rgb(var(--color-text-tertiary))]" aria-hidden>
-              ·
-            </span>
-            <span className="font-medium text-[rgb(var(--color-text))]">Works with most stacks</span>
-            <span className="text-[rgb(var(--color-text-tertiary))]" aria-hidden>
-              ·
-            </span>
-            <span className="font-medium text-[rgb(var(--color-text))]">Shows costs before you run</span>
+          <p className="mx-auto mt-0.5 max-w-[500px] text-center text-[12px] sm:text-[13px] font-normal leading-[1.45] text-[rgb(var(--color-text))]/48">
+            We install project dependencies. Missing tools? We'll guide you.
           </p>
-          <p className="mt-4 rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/35 bg-[rgb(var(--color-accent))]/12 px-3 py-2.5 text-[13px] leading-snug text-[rgb(var(--color-text))]">
-            <span className="font-semibold text-[rgb(var(--color-accent))]">Before you clone: </span>
-            we show repo size and what setup will do so you are not surprised by disk or time — a quick upfront preview in the next step.
-          </p>
-          <div className="mt-5 flex flex-wrap gap-3 items-stretch sm:items-center">
-            <div className="flex min-w-0 flex-1 basis-full sm:basis-0 sm:min-w-[240px] gap-2 items-center">
+        </div>
+
+        <div className="rounded-[1.5rem] border border-white/[0.08] bg-[rgb(var(--color-surface))] p-5 sm:p-6 shadow-[var(--shadow-hero-card)] transition-[border-color] duration-200 ease-out hover:border-white/[0.11]">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <div
+              className={`flex min-h-[48px] min-w-0 flex-1 items-center gap-2.5 rounded-[var(--radius-pill)] border bg-[rgb(var(--color-bg))] px-4 py-2 transition-[box-shadow,border-color] duration-300 focus-within:border-[rgb(var(--color-primary))]/55 focus-within:shadow-[0_0_0_2px_rgb(var(--color-primary)_/_0.22),0_0_28px_-6px_rgb(var(--color-primary)_/_0.35)] ${
+                hasUrl
+                  ? 'border-[rgb(var(--color-primary))]/30 shadow-[0_0_32px_-10px_rgb(var(--color-primary)_/_0.4)]'
+                  : 'border-white/[0.10]'
+              }`}
+            >
+              {githubMarkIcon}
               <input
                 type="text"
                 value={cloneUrlInput}
                 onChange={(e) => onCloneUrlChange(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="https://github.com/cruip/open-react-template"
-                className="min-w-0 flex-1 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-3 text-[14px] text-[rgb(var(--color-text))] placeholder:text-[rgb(var(--color-text-tertiary))] focus:border-[rgb(var(--color-accent))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-accent))]/20"
+                placeholder="https://github.com/owner/repo"
+                spellCheck={false}
+                className="min-w-0 flex-1 border-0 bg-transparent py-1 font-mono text-[0.9rem] text-[rgb(var(--color-text))] outline-none placeholder:text-[rgb(var(--color-text-tertiary))]/80"
                 aria-label="GitHub repository URL"
               />
               <div className="relative shrink-0">
@@ -106,7 +100,7 @@ function CloneHeroCard({
                   onClick={() => setRepoHelpOpen((o) => !o)}
                   aria-expanded={repoHelpOpen}
                   aria-label="Which repositories work best?"
-                  className="flex h-11 w-11 items-center justify-center rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] text-[15px] font-semibold text-[rgb(var(--color-text-secondary))] hover:bg-white/5 hover:text-[rgb(var(--color-text))]"
+                  className="rounded-[var(--radius-md)] px-2 py-1 text-[13px] font-semibold text-[rgb(var(--color-text-tertiary))] hover:bg-white/[0.06] hover:text-[rgb(var(--color-text-secondary))]"
                 >
                   ?
                 </button>
@@ -123,48 +117,91 @@ function CloneHeroCard({
             </div>
             <button
               type="button"
-              onClick={onSubmit}
-              disabled={!cloneUrlInput.trim() || cloneSubmitting}
-              className={`min-h-[44px] shrink-0 rounded-[var(--radius-md)] px-6 py-2.5 text-[14px] font-medium ${
-                cloneUrlInput.trim() && !cloneSubmitting
-                  ? 'bg-[#22c55e] text-black font-semibold hover:bg-[#16a34a]'
-                  : 'bg-[rgb(var(--color-border))]/50 text-[rgb(var(--color-text-tertiary))] cursor-not-allowed'
+              onClick={onSubmitFull}
+              disabled={!hasUrl || cloneSubmitting}
+              className={`shrink-0 rounded-[var(--radius-pill)] px-6 py-2.5 text-[0.9rem] font-semibold tracking-tight transition-[transform,opacity,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--color-primary))]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-[rgb(var(--color-surface))] active:scale-[0.98] ${
+                hasUrl && !cloneSubmitting
+                  ? 'bg-gradient-to-r from-[rgb(var(--color-primary))] to-indigo-500 text-white shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_4px_24px_-4px_rgb(var(--color-primary)_/_0.55),0_0_40px_-12px_rgb(99_102_241_/_0.45)] hover:shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_6px_28px_-4px_rgb(var(--color-primary)_/_0.6)] hover:brightness-[1.05]'
+                  : 'cursor-not-allowed bg-[rgb(var(--color-border))]/50 text-[rgb(var(--color-text-tertiary))] shadow-none'
               }`}
             >
-              {cloneSubmitting ? 'Opening…' : 'Run this project'}
+              {cloneSubmitting ? 'Opening…' : 'Run project →'}
             </button>
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <button
-              type="button"
-              onClick={() => setWhatHappensOpen(true)}
-              className="text-[12px] font-medium text-[rgb(var(--color-accent))] hover:underline"
+
+          {hasUrl && (
+            <div
+              className="mt-4 rounded-[1.15rem] border border-[rgb(var(--color-primary))]/20 bg-gradient-to-br from-[rgb(var(--color-primary))]/[0.08] via-transparent to-indigo-500/[0.06] px-4 py-3.5"
+              aria-live="polite"
             >
-              What will happen?
-            </button>
-            <span className="text-[11px] text-[rgb(var(--color-text-tertiary))]">Step-by-step before you continue</span>
-          </div>
-          <p className="mt-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
-            We set everything up and surface issues so you can fix them quickly.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
-            <span
-              className="inline-flex items-center gap-2"
-              title="Open the command palette to search projects and actions"
-            >
-              <kbd className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-1.5 py-0.5 font-mono text-[10px]">
-                Ctrl K
-              </kbd>
-              <span className="text-[rgb(var(--color-text-secondary))]">Open command palette</span>
-            </span>
-            <span className="hidden sm:inline text-white/15" aria-hidden>
-              ·
-            </span>
-            <span className="text-[rgb(var(--color-text-secondary))]">Auto-detects stack &amp; dependencies</span>
-          </div>
-          {cloneUrlError && (
-            <p className="mt-2 text-[12px] text-[rgb(var(--color-danger))]">{cloneUrlError}</p>
+              <p className="text-[13px] text-[rgb(var(--color-text))]">
+                <span className="text-[rgb(var(--color-text-tertiary))]">Detected: </span>
+                <span className="font-semibold text-[rgb(var(--color-text))]">{detectedStackPhrase(preview.stackLabel)}</span>
+              </p>
+              <p className="mt-1.5 text-[13px] text-[rgb(var(--color-text))]">
+                <span className="text-[rgb(var(--color-text-tertiary))]">Estimated setup: </span>
+                <span className="font-semibold tabular-nums">{preview.setupTimeRangeLabel}</span>
+                <span className="ml-1.5 text-[11px] font-normal text-[rgb(var(--color-text-tertiary))]">(typical — varies by repo &amp; network)</span>
+              </p>
+              <p className="mt-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                From URL only — some repos need API keys or extra steps.{' '}
+                <span className="text-[rgb(var(--color-text-secondary))]">
+                  Disk hint {preview.sizeHint} · {preview.costBadge} locally
+                </span>
+              </p>
+            </div>
           )}
+
+          <div className="mt-5 border-t border-white/[0.06] pt-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[rgb(var(--color-text-tertiary))]">We will</p>
+            <ul className="mt-2 space-y-1.5 text-[13px] text-[rgb(var(--color-text-secondary))]">
+              <li className="flex items-start gap-2">
+                <span className="shrink-0 text-[rgb(var(--color-success))]" aria-hidden>
+                  ✓
+                </span>
+                Clone the repo
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="shrink-0 text-[rgb(var(--color-success))]" aria-hidden>
+                  ✓
+                </span>
+                Install dependencies (npm, pnpm, or yarn when detected)
+              </li>
+            </ul>
+            <details className="group mt-3 [&_summary::-webkit-details-marker]:hidden">
+              <summary className="cursor-pointer list-none text-[12px] font-medium text-[rgb(var(--color-primary))] hover:underline">
+                + 2 more steps — environment &amp; start the app
+              </summary>
+              <ul className="mt-2 space-y-1.5 border-l-2 border-white/[0.08] pl-3 text-[12px] text-[rgb(var(--color-text-tertiary))]">
+                <li>Configure environment variables when the repo needs them</li>
+                <li>Start the dev server and surface the local URL</li>
+              </ul>
+              <button
+                type="button"
+                onClick={() => setWhatHappensOpen(true)}
+                className="mt-2 text-[11px] font-semibold text-[rgb(var(--color-primary))] hover:underline"
+              >
+                Full step timeline
+              </button>
+            </details>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.05] pt-3">
+              <p className="min-w-0 text-[11px] text-[rgb(var(--color-text-tertiary))]">Preview the exact steps before you commit disk space.</p>
+              <button
+                type="button"
+                onClick={onPreviewSubmit}
+                disabled={!hasUrl || cloneSubmitting}
+                className={`shrink-0 text-[12px] font-semibold transition-colors ${
+                  hasUrl && !cloneSubmitting
+                    ? 'text-[rgb(var(--color-primary))] hover:underline'
+                    : 'cursor-not-allowed text-[rgb(var(--color-text-tertiary))]'
+                }`}
+              >
+                Preview setup
+              </button>
+            </div>
+          </div>
+
+          {cloneUrlError && <p className="mt-3 text-[12px] text-[rgb(var(--color-danger))]">{cloneUrlError}</p>}
         </div>
       </section>
       {whatHappensOpen && (
@@ -208,12 +245,24 @@ function CloneHeroCard({
   );
 }
 
-function LocalFolderScanCard() {
+function LocalFolderScanCard({
+  recentProjects,
+  onOpenProject,
+}: {
+  recentProjects: Project[];
+  onOpenProject: (projectId: string) => void;
+}) {
   const [folderPath, setFolderPath] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scanBusy, setScanBusy] = useState(false);
   const [pendingBareDrive, setPendingBareDrive] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const previewList = useMemo(
+    () => recentProjects.filter((p) => !isBareDriveOrGhostProject(p)).slice(0, 5),
+    [recentProjects],
+  );
 
   const flashSuccess = useCallback((msg: string) => {
     setSuccessMsg(msg);
@@ -291,7 +340,8 @@ function LocalFolderScanCard() {
     await runAdd(path);
   };
 
-  const handleChooseFolder = async () => {
+  const handleAddFolderClick = async () => {
+    if (busy || scanBusy) return;
     setError(null);
     const result = await window.devlauncher.dialog.showOpenDirectory();
     if (result.cancelled) return;
@@ -304,92 +354,161 @@ function LocalFolderScanCard() {
     }
     if (isBareDriveRoot(path)) {
       setPendingBareDrive(path);
+      return;
+    }
+    await runAdd(path);
+  };
+
+  const handleScanWorkspace = async () => {
+    if (busy || scanBusy) return;
+    setError(null);
+    setScanBusy(true);
+    try {
+      await window.devlauncher.scan.start();
+      flashSuccess('Scanning workspace…');
+    } catch {
+      setError('Could not start scan.');
+    } finally {
+      setScanBusy(false);
     }
   };
 
+  const chipBtn =
+    'rounded-[var(--radius-pill)] border border-white/[0.11] bg-transparent px-4 py-2 text-[12px] font-medium text-[rgb(var(--color-text))] transition-[background-color,border-color] hover:border-white/[0.16] hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-45';
+
   return (
-    <section className="mb-8 border-t border-[rgb(var(--color-border))]/70 pt-8">
-      <div
-        className="rounded-[var(--radius-xl)] border border-[rgb(var(--color-border))]/80 bg-[rgb(var(--color-bg))] p-6 sm:p-8"
-        style={{ boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04)' }}
-      >
-        <p className="text-[13px] font-medium text-[rgb(var(--color-text-secondary))] mb-2">
-          Run an existing local project
-        </p>
-        <p className="text-[14px] text-[rgb(var(--color-text-secondary))]">
-          Add a folder on your computer. We search inside it for dev projects (same as a scan root in Settings) and start a scan right away.
-        </p>
-        <div className="mt-5 flex flex-wrap gap-3 items-center">
-          <input
-            type="text"
-            value={folderPath}
-            onChange={(e) => {
-              setFolderPath(e.target.value);
-              setError(null);
-              setPendingBareDrive(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void handleAddAndScan();
-            }}
-            placeholder="C:\\Users\\you\\Projects or browse…"
-            className="flex-1 min-w-[240px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-3 text-[14px] font-mono text-[rgb(var(--color-text))] placeholder:text-[rgb(var(--color-text-tertiary))] placeholder:font-sans focus:border-[rgb(var(--color-accent))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-accent))]/20"
-            aria-label="Folder path to scan"
-          />
-          <button
-            type="button"
-            onClick={() => void handleChooseFolder()}
-            disabled={busy}
-            className="min-h-[44px] shrink-0 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-5 py-2.5 text-[14px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5 disabled:opacity-50"
-          >
-            Choose folder
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleAddAndScan()}
-            disabled={!folderPath.trim() || busy}
-            className={`min-h-[44px] shrink-0 rounded-[var(--radius-md)] px-6 py-2.5 text-[14px] font-medium ${
-              folderPath.trim() && !busy
-                ? 'bg-[rgb(var(--color-accent))] text-white hover:opacity-90'
-                : 'bg-[rgb(var(--color-border))]/50 text-[rgb(var(--color-text-tertiary))] cursor-not-allowed'
-            }`}
-          >
-            {busy ? 'Working…' : 'Add & scan projects'}
-          </button>
+    <section className="mb-5 border-t border-[rgb(var(--color-border-subtle))] pt-5">
+      {previewList.length === 0 ? (
+        <div className="rounded-[1.5rem] border border-white/[0.07] bg-[rgb(var(--color-surface))]/60 px-6 py-7 text-center shadow-[var(--shadow-panel-card)] sm:px-8">
+          <p className="text-[15px] font-medium text-[rgb(var(--color-text))]">No projects yet</p>
+          <p className="mx-auto mt-2 max-w-sm text-[13px] text-[rgb(var(--color-text-tertiary))]">
+            Add a folder or scan — then open from here or the sidebar.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => void handleAddFolderClick()}
+              disabled={busy || scanBusy}
+              className="rounded-[var(--radius-pill)] bg-[rgb(var(--color-primary))] px-5 py-2.5 text-[13px] font-semibold text-white shadow-[0_4px_20px_-6px_rgb(var(--color-primary)_/_0.5)] transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              Add folder
+            </button>
+            <button type="button" onClick={() => void handleScanWorkspace()} disabled={busy || scanBusy} className={chipBtn}>
+              {scanBusy ? 'Scanning…' : 'Scan workspace'}
+            </button>
+          </div>
         </div>
-        <p className="mt-2 text-[11px] text-[rgb(var(--color-text-tertiary))]">
-          Does not move or delete files on disk. Manage scan roots anytime in Settings.
-        </p>
-        <p className="mt-2 text-[11px] leading-relaxed text-[rgb(var(--color-text-tertiary))]">
-          Privacy: local scanning stays on your device — we don&apos;t upload your code from this step. Online features (updates, future sign-in) are separate and explicit.
-        </p>
-        {pendingBareDrive && (
-          <div className="mt-3 rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-4 py-3">
-            <p className="text-[13px] text-[rgb(var(--color-text))]">
-              Scanning an entire drive can be slow. Prefer a folder like {pendingBareDrive.replace(/[/\\]+$/, '')}
-              \Projects. Continue with the whole drive?
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => pendingBareDrive && void runAdd(pendingBareDrive)}
-                disabled={busy}
-                className="rounded-[var(--radius-md)] bg-[rgb(var(--color-warning))] px-4 py-2 text-[12px] font-medium text-[rgb(var(--color-bg))] hover:opacity-90 disabled:opacity-50"
-              >
-                Add anyway
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[0.85rem] font-medium tracking-wide text-[rgb(var(--color-text-secondary))]">
+              <span aria-hidden className="mr-1">
+                📁
+              </span>
+              Local projects
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => void handleAddFolderClick()} disabled={busy || scanBusy} className={chipBtn}>
+                Add folder
               </button>
-              <button
-                type="button"
-                onClick={() => setPendingBareDrive(null)}
-                className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
-              >
-                Cancel
+              <button type="button" onClick={() => void handleScanWorkspace()} disabled={busy || scanBusy} className={chipBtn}>
+                {scanBusy ? 'Scanning…' : 'Scan workspace'}
               </button>
             </div>
           </div>
-        )}
-        {error && <p className="mt-2 text-[12px] text-[rgb(var(--color-danger))]">{error}</p>}
-        {successMsg && <p className="mt-2 text-[12px] text-[rgb(var(--color-success))]">{successMsg}</p>}
-      </div>
+        <div className="flex flex-col gap-2">
+          {previewList.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[rgb(var(--color-surface))] px-4 py-3 transition-[border-color] duration-150 hover:border-white/[0.12]"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px] font-medium text-[rgb(var(--color-text))]">{getProjectDisplayName(p)}</p>
+                <p className="truncate font-mono text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                  {p.framework || p.type || 'Project'}
+                  {p.path ? ` · ${truncateWithEllipsis(p.path, 42)}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenProject(p.id)}
+                className="shrink-0 rounded-[var(--radius-pill)] border border-white/[0.11] bg-white/[0.05] px-4 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] transition-colors hover:bg-white/[0.08]"
+              >
+                Open
+              </button>
+            </div>
+          ))}
+        </div>
+        </>
+      )}
+
+      <details className="group mt-4 [&_summary::-webkit-details-marker]:hidden">
+        <summary className="cursor-pointer list-none text-center text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text-secondary))] sm:text-left">
+          Advanced — paste path, privacy note
+        </summary>
+        <div className="mt-3 rounded-[var(--radius-md)] border border-white/[0.06] bg-white/[0.02] px-3 py-3">
+          <p className="text-[11px] leading-relaxed text-[rgb(var(--color-text-tertiary))]">
+            Nothing is moved or deleted. Scanning stays on this device; online features (updates, optional sign-in) are separate.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-3 border-t border-white/[0.06] pt-3">
+            <input
+              type="text"
+              value={folderPath}
+              onChange={(e) => {
+                setFolderPath(e.target.value);
+                setError(null);
+                setPendingBareDrive(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleAddAndScan();
+              }}
+              placeholder="C:\\Users\\you\\Projects"
+              className="min-w-[200px] flex-1 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-4 py-2.5 text-[13px] font-mono text-[rgb(var(--color-text))] placeholder:text-[rgb(var(--color-text-tertiary))] placeholder:font-sans focus:border-[rgb(var(--color-accent))] focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-accent))]/20"
+              aria-label="Folder path to scan"
+            />
+            <button
+              type="button"
+              onClick={() => void handleAddAndScan()}
+              disabled={!folderPath.trim() || busy}
+              className={`shrink-0 rounded-[var(--radius-pill)] px-5 py-2.5 text-[13px] font-medium ${
+                folderPath.trim() && !busy
+                  ? 'bg-[rgb(var(--color-accent))] text-white hover:opacity-90'
+                  : 'bg-[rgb(var(--color-border))]/50 text-[rgb(var(--color-text-tertiary))] cursor-not-allowed'
+              }`}
+            >
+              {busy ? 'Working…' : 'Add & scan'}
+            </button>
+          </div>
+        </div>
+      </details>
+
+      {pendingBareDrive && (
+        <div className="mt-3 rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-4 py-3">
+          <p className="text-[13px] text-[rgb(var(--color-text))]">
+            Scanning an entire drive can be slow. Prefer a folder like {pendingBareDrive.replace(/[/\\]+$/, '')}
+            \Projects. Continue with the whole drive?
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => pendingBareDrive && void runAdd(pendingBareDrive)}
+              disabled={busy}
+              className="rounded-[var(--radius-md)] bg-[rgb(var(--color-warning))] px-4 py-2 text-[12px] font-medium text-[rgb(var(--color-bg))] hover:opacity-90 disabled:opacity-50"
+            >
+              Add anyway
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingBareDrive(null)}
+              className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <p className="mt-2 text-[12px] text-[rgb(var(--color-danger))]">{error}</p>}
+      {successMsg && <p className="mt-2 text-[12px] text-[rgb(var(--color-success))]">{successMsg}</p>}
     </section>
   );
 }
@@ -556,27 +675,33 @@ export function Dashboard({
   const showAcquisitionOnly = !catalogHasUserProjects && !hasRunningInstances;
 
   const handleCloneUrlKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleCloneSubmit('full_setup');
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    void handleCloneSubmit('full_setup');
   };
 
   if (showAcquisitionOnly && onOpenCloneFlow) {
     return (
       <div className="flex flex-1 flex-col overflow-auto">
-        <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 xl:max-w-5xl">
-          <CloneHeroCard
-            showGlow
-            cloneUrlInput={cloneUrlInput}
-            onCloneUrlChange={(v) => {
-              setCloneUrlInput(v);
-              setCloneUrlError(null);
-            }}
-            cloneUrlError={cloneUrlError}
-            cloneSubmitting={cloneSubmitting}
-            onSubmit={() => handleCloneSubmit('full_setup')}
-            onKeyDown={handleCloneUrlKeyDown}
-          />
-          <LocalFolderScanCard />
-          <p className="text-[14px] text-[rgb(var(--color-text-tertiary))] text-center">
+        <div className="relative mx-[calc(50%-50vw)] w-auto max-w-none">
+          <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6 sm:py-5 xl:max-w-5xl">
+            <CloneHeroCard
+              cloneUrlInput={cloneUrlInput}
+              onCloneUrlChange={(v) => {
+                setCloneUrlInput(v);
+                setCloneUrlError(null);
+              }}
+              cloneUrlError={cloneUrlError}
+              cloneSubmitting={cloneSubmitting}
+              onSubmitFull={() => handleCloneSubmit('full_setup')}
+              onPreviewSubmit={() => handleCloneSubmit('preview')}
+              onKeyDown={handleCloneUrlKeyDown}
+            />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-4xl px-4 pb-6 sm:px-6 xl:max-w-5xl">
+          <LocalFolderScanCard recentProjects={recentProjects} onOpenProject={onSelect} />
+          <p className="mt-4 text-[14px] text-[rgb(var(--color-text-tertiary))] text-center">
             Add a local folder above, paste a GitHub URL to clone, or configure more scan roots in Settings.
           </p>
         </div>
@@ -587,8 +712,8 @@ export function Dashboard({
   if (showAcquisitionOnly) {
     return (
       <div className="flex flex-1 flex-col overflow-auto">
-        <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 xl:max-w-5xl">
-          <LocalFolderScanCard />
+        <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6 sm:py-5 xl:max-w-5xl">
+          <LocalFolderScanCard recentProjects={recentProjects} onOpenProject={onSelect} />
           <p className="text-[14px] text-[rgb(var(--color-text-tertiary))] text-center">
             No projects yet. Add a folder above or open Settings to add scan roots.
           </p>
@@ -613,7 +738,6 @@ export function Dashboard({
         {/* 1. Clone hero — first thing users see (acquisition over retention) */}
         {onOpenCloneFlow && (
           <CloneHeroCard
-            showGlow
             cloneUrlInput={cloneUrlInput}
             onCloneUrlChange={(v) => {
               setCloneUrlInput(v);
@@ -621,11 +745,12 @@ export function Dashboard({
             }}
             cloneUrlError={cloneUrlError}
             cloneSubmitting={cloneSubmitting}
-            onSubmit={() => handleCloneSubmit('full_setup')}
+            onSubmitFull={() => handleCloneSubmit('full_setup')}
+            onPreviewSubmit={() => handleCloneSubmit('preview')}
             onKeyDown={handleCloneUrlKeyDown}
           />
         )}
-        <LocalFolderScanCard />
+        <LocalFolderScanCard recentProjects={recentProjects} onOpenProject={onSelect} />
 
         {/* 2. Running now + Resume — compact side-by-side cards */}
         {(activeProjects.length > 0 || (resumeProjects.length > 0 && hero)) && (
@@ -761,7 +886,7 @@ export function Dashboard({
                     : type === 'missing_deps'
                       ? {
                           message: `${displayName} node_modules missing`,
-                          button: 'npm install',
+                          button: 'Install dependencies',
                           onClick: async () => {
                             const result = await window.devlauncher.setup.runAutomatedStep(project.id, 'dep_node');
                             if (result.success) {

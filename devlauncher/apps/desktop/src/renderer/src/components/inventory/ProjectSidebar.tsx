@@ -11,9 +11,7 @@ interface ProjectSidebarProps {
   needsSetupIds?: Set<string>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  /** When true, show "Dashboard" header with home icon (no project selected) */
-  showDashboardTitle?: boolean;
-  /** When true, we're on dashboard so hide the sidebar Clone button (hero is the entry point) */
+  /** When true, hide the sidebar Clone button (dashboard hero is the entry point, or Settings where clone isn’t the focus) */
   hideCloneButton?: boolean;
   /** Open command palette (e.g. for "Clone from GitHub" button) */
   onOpenCommandPalette?: () => void;
@@ -27,7 +25,6 @@ export function ProjectSidebar({
   needsSetupIds = new Set(),
   selectedId,
   onSelect,
-  showDashboardTitle = false,
   hideCloneButton = false,
   onOpenCommandPalette,
 }: ProjectSidebarProps) {
@@ -268,23 +265,6 @@ export function ProjectSidebar({
           </button>
         </div>
       )}
-      {showDashboardTitle && (
-        <button
-          type="button"
-          onClick={() => onSelect(null)}
-          className={`shrink-0 w-full flex items-center gap-2 px-3 py-2.5 border-b border-[rgb(var(--color-border-subtle))] rounded-[var(--radius-sm)] mx-2 mt-1 text-left transition-colors duration-150 ${
-            selectedId === null
-              ? 'bg-[rgb(var(--color-accent))]/15 ring-1 ring-[rgb(var(--color-accent))]/30'
-              : 'hover:bg-white/5'
-          }`}
-          aria-current={selectedId === null ? 'page' : undefined}
-        >
-          <svg className={`h-4 w-4 shrink-0 ${selectedId === null ? 'text-[rgb(var(--color-accent))]' : 'text-[rgb(var(--color-text-tertiary))]'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-          </svg>
-          <span className={`text-[13px] font-semibold ${selectedId === null ? 'text-[rgb(var(--color-accent))]' : 'text-[rgb(var(--color-text))]'}`}>Dashboard</span>
-        </button>
-      )}
       <div className="shrink-0 border-b border-[rgb(var(--color-border-subtle))] p-2">
         <div className="relative">
           <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[rgb(var(--color-text-tertiary))]" aria-hidden title="Filter list">
@@ -519,11 +499,13 @@ export function ProjectSidebar({
           )}
         </section>
       </div>
-      <div className="shrink-0 border-t border-white/5 px-3 py-2 flex items-center gap-2 text-[10px] text-white/35">
+      <div className="shrink-0 border-t border-white/5 px-3 py-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-white/35">
         <span>
           {searching
             ? `${projectsForSidebar.length} match${projectsForSidebar.length !== 1 ? 'es' : ''} · ${projectsFiltered.length} total`
-            : `${projectsFiltered.length} project${projectsFiltered.length !== 1 ? 's' : ''}`}
+            : projectsFiltered.length === 0
+              ? 'Ready when you are — paste a URL or add a folder'
+              : `${projectsFiltered.length} project${projectsFiltered.length !== 1 ? 's' : ''}`}
         </span>
         {runningCount > 0 && (
           <>
