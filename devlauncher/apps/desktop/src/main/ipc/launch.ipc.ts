@@ -36,11 +36,11 @@ export function registerLaunchIpc(): void {
 
   ipcMain.handle('launch:openUrl', (_event, url: string) => {
     if (!url.startsWith('https://') && !url.startsWith('http://')) return;
-    shell.openExternal(url);
+    void shell.openExternal(url);
   });
 
   ipcMain.handle('launch:openFolder', (_event, folderPath: string) => {
-    shell.openPath(folderPath);
+    void shell.openPath(folderPath);
   });
 
   ipcMain.handle('launch:openInTerminal', async (_event, folderPath: string) => {
@@ -51,7 +51,7 @@ export function registerLaunchIpc(): void {
         spawn('cmd', ['/K', 'cd', '/d', folderPath], { detached: true, stdio: 'ignore' });
       });
     } else {
-      shell.openPath(folderPath);
+      void shell.openPath(folderPath);
     }
   });
 
@@ -72,7 +72,7 @@ export function registerLaunchIpc(): void {
     for (const [cmd, args] of editors) {
       if (await trySpawn(cmd, args)) return { openedInEditor: true };
     }
-    shell.openPath(folderPath);
+    void shell.openPath(folderPath);
     return { openedInEditor: false };
   });
 

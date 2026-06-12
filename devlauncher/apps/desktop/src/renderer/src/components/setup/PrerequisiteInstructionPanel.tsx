@@ -48,7 +48,7 @@ export function PrerequisiteInstructionPanel({
 }: PrerequisiteInstructionPanelProps) {
   const whyText = resolveWhyTemplate(instruction.whyTemplate, step.id, plan);
   const handleCopy = () => {
-    navigator.clipboard.writeText(instruction.verifyCommand);
+    void navigator.clipboard.writeText(instruction.verifyCommand);
   };
   return (
     <div

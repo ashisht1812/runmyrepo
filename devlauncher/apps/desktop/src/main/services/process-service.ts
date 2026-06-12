@@ -1680,18 +1680,23 @@ export const processService = {
               });
               instFinal.status = "failed";
               instFinal.exitedAt = new Date().toISOString();
-              logService.getTail(id, 100).then((tail) => {
-                const truncated =
-                  tail.length > SESSION_ERROR_LOG_MAX_CHARS
-                    ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
-                    : tail || (instFinal.lastError ?? "");
-                upsertSession({
-                  projectId,
-                  lastStoppedAt: instFinal.exitedAt,
-                  lastStatus: "error",
-                  lastError: truncated,
+              logService
+                .getTail(id, 100)
+                .then((tail) => {
+                  const truncated =
+                    tail.length > SESSION_ERROR_LOG_MAX_CHARS
+                      ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+                      : tail || (instFinal.lastError ?? "");
+                  upsertSession({
+                    projectId,
+                    lastStoppedAt: instFinal.exitedAt,
+                    lastStatus: "error",
+                    lastError: truncated,
+                  });
+                })
+                .catch((e) => {
+                  logger.warn("Failed to persist session error log", e);
                 });
-              });
               notifyRunningState();
             }
           } catch (e) {
@@ -1751,18 +1756,23 @@ export const processService = {
           // ignore
         }
         // 4. On error: save truncated log into session
-        logService.getTail(id, 100).then((tail) => {
-          const truncated =
-            tail.length > SESSION_ERROR_LOG_MAX_CHARS
-              ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
-              : tail || err.message;
-          upsertSession({
-            projectId,
-            lastStoppedAt: instance.exitedAt,
-            lastStatus: "error",
-            lastError: truncated,
+        logService
+          .getTail(id, 100)
+          .then((tail) => {
+            const truncated =
+              tail.length > SESSION_ERROR_LOG_MAX_CHARS
+                ? tail.slice(-SESSION_ERROR_LOG_MAX_CHARS)
+                : tail || err.message;
+            upsertSession({
+              projectId,
+              lastStoppedAt: instance.exitedAt,
+              lastStatus: "error",
+              lastError: truncated,
+            });
+          })
+          .catch((e) => {
+            logger.warn("Failed to persist session error log", e);
           });
-        });
       });
       child.on("exit", (code, _signal) => {
         instance.status = instance.status === "failed" ? "failed" : "stopped";
@@ -1807,7 +1817,7 @@ export const processService = {
                 portBindRetriesSoFar + 1,
               );
               setTimeout(() => {
-                processService.start(projectId, launchProfileId, {
+                void processService.start(projectId, launchProfileId, {
                   portBindRetryCount: portBindRetriesSoFar + 1,
                   portsToAvoid: avoidList,
                   alreadyTriedProfileFallback:
@@ -1865,6 +1875,8 @@ export const processService = {
               code,
               lastErrorFallback: instance.lastError ?? "",
             });
+          }).catch((e) => {
+            logger.warn("Failed to read log tail after exit", e);
           });
         } else if (code !== 0 && code != null) {
           logService.getTail(id, 100).then((tail) => {
@@ -1876,6 +1888,8 @@ export const processService = {
               code,
               lastErrorFallback: instance.lastError ?? "",
             });
+          }).catch((e) => {
+            logger.warn("Failed to read log tail after exit", e);
           });
         } else {
           // code === 0, or null (signal / no code). Null skips the branches above, so we would
@@ -1906,6 +1920,8 @@ export const processService = {
                   ? (instance.lastError ?? null)
                   : null,
             });
+          }).catch((e) => {
+            logger.warn("Failed to read log tail after exit", e);
           });
         }
       });

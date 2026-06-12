@@ -127,7 +127,7 @@ export async function resumeProject(projectId: string): Promise<ResumeResult> {
     inst?.status === 'running' ? 'running' : inst?.status === 'failed' ? 'error' : 'starting';
 
   if (inst?.status === 'running' && inst.readyUrls?.[0] && session?.lastPort != null) {
-    shell.openExternal(inst.readyUrls[0]);
+    void shell.openExternal(inst.readyUrls[0]);
   }
 
   return {

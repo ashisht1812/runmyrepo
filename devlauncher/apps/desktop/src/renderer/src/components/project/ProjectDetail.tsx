@@ -21,7 +21,6 @@ import {
 import { getPlainEnglishExplanation } from "../../lib/plain-english-explanation";
 import { showLaunchError } from "../../lib/launch-error-toast";
 import { useAdaptivePollMs } from "../../lib/use-adaptive-poll-ms";
-import { HealthBadges } from "./HealthBadges";
 import { SetupPanel } from "./SetupPanel";
 import { AgentSetupPanel } from "./AgentSetupPanel";
 
@@ -63,16 +62,6 @@ const RUNTIME_LABELS: Record<RunningInstanceRuntimeMode, string> = {
   process: "Process",
   task: "Task",
 };
-
-function formatDate(s: string | null): string {
-  if (!s) return "—";
-  try {
-    const d = new Date(s);
-    return d.toLocaleDateString(undefined, { dateStyle: "short" });
-  } catch {
-    return "—";
-  }
-}
 
 /** One-line description from project metadata when README summary is missing or poor. */
 function generatedDescription(project: Project): string {
@@ -128,7 +117,6 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   /** When true, show full setup checklist even if all steps pass (e.g. redo install after a failed run). */
   const [setupChecklistOpen, setSetupChecklistOpen] = useState(false);
   const [setupCompleteDismissed, setSetupCompleteDismissed] = useState(false);
-  const [resettingSetup, setResettingSetup] = useState(false);
   const [healthCheckIssues, setHealthCheckIssues] = useState<
     HealthCheckIssue[]
   >([]);
@@ -232,7 +220,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   }, [projectId]);
 
   useEffect(() => {
-    window.devlauncher?.settings.get().then((s) => {
+    void window.devlauncher?.settings.get().then((s) => {
       if (s && typeof s === "object" && "openInSystemBrowser" in s) {
         setOpenInSystemBrowser(
           Boolean((s as { openInSystemBrowser?: boolean }).openInSystemBrowser),
@@ -256,7 +244,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       e.preventDefault();
       if (!projectId || !project) return;
       if (runningForProject) {
-        handleStopRef.current?.();
+        void handleStopRef.current?.();
       } else if (
         activeProfile &&
         !launching &&
@@ -265,7 +253,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
         !setupLaunchBlockedReason &&
         !runBlockedByClassification
       ) {
-        handleRunRef.current?.();
+        void handleRunRef.current?.();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -289,7 +277,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       return;
     }
     let cancelled = false;
-    (async () => {
+    void (async () => {
       const p = await window.devlauncher.inventory.get(projectId);
       if (cancelled) return;
       setProject(p);
@@ -313,7 +301,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   }, [projectId]);
 
   useEffect(() => {
-    refreshRunning();
+    void refreshRunning();
     const unsub = window.devlauncher.launch.onState((list) => {
       setRunningInstances(list);
     });
@@ -340,7 +328,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       const tail = await window.devlauncher.logs.tail(instanceIdForLogs, 300);
       if (!cancelled) setLogTail(tail);
     };
-    poll();
+    void poll();
     const t = setInterval(poll, logPollMs);
     return () => {
       cancelled = true;
@@ -361,7 +349,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       return;
     }
     let cancelled = false;
-    window.devlauncher.health.getProjectHealth(projectId).then((h) => {
+    void window.devlauncher.health.getProjectHealth(projectId).then((h) => {
       if (!cancelled) setProjectHealth(h ?? null);
     });
     return () => {
@@ -372,7 +360,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
-    window.devlauncher.inventory.getProjectSummary(projectId).then((s) => {
+    void window.devlauncher.inventory.getProjectSummary(projectId).then((s) => {
       if (!cancelled) setSummary(s);
     });
     return () => {
@@ -383,7 +371,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
-    window.devlauncher.launch.getLastSession(projectId).then((s) => {
+    void window.devlauncher.launch.getLastSession(projectId).then((s) => {
       if (!cancelled && s) {
         setLastSession({ lastPort: s.lastPort, lastStatus: s.lastStatus });
       } else if (!cancelled) {
@@ -399,7 +387,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   useEffect(() => {
     if (!projectId || !runningForProject?.readyUrls?.[0]) return;
     let cancelled = false;
-    window.devlauncher.launch.getLastSession(projectId).then((s) => {
+    void window.devlauncher.launch.getLastSession(projectId).then((s) => {
       if (!cancelled && s) {
         setLastSession({ lastPort: s.lastPort, lastStatus: s.lastStatus });
       }
@@ -415,10 +403,10 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       return;
     }
     let cancelled = false;
-    window.devlauncher.setup.getPlan(projectId).then((p) => {
+    void window.devlauncher.setup.getPlan(projectId).then((p) => {
       if (!cancelled) setSetupPlan(p);
     });
-    window.devlauncher.setup.getState(projectId).then((s) => {
+    void window.devlauncher.setup.getState(projectId).then((s) => {
       if (!cancelled && s?.setupCompleteDismissedAt)
         setSetupCompleteDismissed(true);
     });
@@ -444,7 +432,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       setHealthCheckIssues([]);
       return;
     }
-    refreshHealthCheck();
+    void refreshHealthCheck();
     const t = setInterval(refreshHealthCheck, healthPollMs);
     return () => clearInterval(t);
   }, [projectId, setupPlan, refreshHealthCheck, healthPollMs]);
@@ -454,42 +442,6 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     const p = await window.devlauncher.setup.getPlan(projectId);
     setSetupPlan(p);
   }, [projectId]);
-
-  const handleResetSetup = useCallback(async () => {
-    if (!projectId || resettingSetup) return;
-    if (typeof window.devlauncher.setup.resetProjectSetup !== "function") {
-      setEditorToast(
-        "Reset setup is not available until the app reloads the bridge. Quit and restart Devlauncher, then try again.",
-      );
-      setTimeout(() => setEditorToast(null), 12_000);
-      return;
-    }
-    const { response } = await window.devlauncher.dialog.showMessageBox({
-      type: "question",
-      title: "Reset setup",
-      message: "Clear setup progress for this project?",
-      detail:
-        "Completed steps and the setup-complete dismissal are cleared, and any in-progress install is cancelled. You can run setup again without re-importing the URL.",
-      buttons: ["Cancel", "Reset setup"],
-      defaultId: 1,
-      cancelId: 0,
-    });
-    if (response !== 1) return;
-    setResettingSetup(true);
-    try {
-      const p = await window.devlauncher.setup.resetProjectSetup(projectId);
-      setSetupPlan(p);
-      setSetupCompleteDismissed(false);
-      if (p && p.steps.length > 0) setSetupChecklistOpen(true);
-      window.dispatchEvent(new CustomEvent("setup-updated"));
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setEditorToast(`Reset setup failed: ${msg}`);
-      setTimeout(() => setEditorToast(null), 12_000);
-    } finally {
-      setResettingSetup(false);
-    }
-  }, [projectId, resettingSetup]);
 
   const updateUserFields = async (
     updates: Partial<Pick<Project, "favorite" | "notes" | "tags">>,
@@ -624,68 +576,8 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   handleRunRef.current = handleRun;
   handleStopRef.current = handleStop;
 
-  const handleRestart = async () => {
-    if (!project || !activeProfile || launching) return;
-    const freshPlan = await window.devlauncher.setup.getPlan(project.id);
-    setSetupPlan(freshPlan);
-    const blockReason = freshPlan ? getLaunchBlockedReason(freshPlan) : null;
-    if (blockReason) {
-      setEditorToast(enrichSetupBlockedLaunchError(blockReason));
-      setTimeout(() => setEditorToast(null), 12_000);
-      return;
-    }
-    const freshClassification = freshPlan?.classification ?? null;
-    if (freshClassification?.type === "library") {
-      setEditorToast(
-        freshClassification.suggestion ??
-          "This repo is not a runnable app. Browse the source or examples instead.",
-      );
-      setTimeout(() => setEditorToast(null), 12_000);
-      return;
-    }
-    const blockers = freshPlan ? getActiveBlockerWarnings(freshPlan) : [];
-    if (blockers.length > 0) {
-      const proceed = await new Promise<boolean>((resolve) => {
-        setBlockerLaunchPrompt({ blockers, resolve });
-      });
-      setBlockerLaunchPrompt(null);
-      if (!proceed) return;
-    }
-    if (runningForProject) {
-      await window.devlauncher.launch.stop(runningForProject.id);
-      await refreshRunning();
-      // Wait for port to be fully released after process kill
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-    setLaunching(true);
-    setStartedInstanceId(null);
-    setPortConflict(null);
-    try {
-      const result = await window.devlauncher.launch.start(
-        project.id,
-        activeProfile.id,
-      );
-      if (result == null) {
-        showLaunchError(
-          "Launch did not start. Check the Launch command and try again.",
-        );
-        return;
-      }
-      if ("instanceId" in result) {
-        setStartedInstanceId(result.instanceId);
-        await refreshRunning();
-      } else if ("portConflict" in result) {
-        setPortConflict(result.portConflict);
-      } else if ("error" in result) {
-        showLaunchError(result.error);
-      }
-    } finally {
-      setLaunching(false);
-    }
-  };
-
   const handleOpenUrl = () => {
-    if (mainUrl) window.devlauncher.launch.openUrl(mainUrl);
+    if (mainUrl) void window.devlauncher.launch.openUrl(mainUrl);
   };
 
   const handleOpenInEditor = useCallback(async () => {
@@ -727,7 +619,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     (e: React.KeyboardEvent) => {
       if (e.key === "Enter") {
         e.preventDefault();
-        saveRename();
+        void saveRename();
       } else if (e.key === "Escape") {
         setEditingName(false);
         setEditNameValue(displayNameForCallbacks);
@@ -837,10 +729,6 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     safeLastPort != null
       ? `Last run ${relativeTime(project.lastRunAt ?? project.lastOpenedAt)} on :${safeLastPort}`
       : "Not run recently";
-  const configLabel = project.changedSinceLastOpened
-    ? "Config changed"
-    : "Config unchanged";
-
   /** Full command as executed (e.g. "npm run dev") for display and edit. */
   const fullLaunchCommand =
     activeProfile &&
@@ -1269,7 +1157,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                   When you run this project
                 </p>
                 <ul className="text-[12px] text-[rgb(var(--color-text-secondary))] space-y-0.5 list-none">
-                  {expectedPorts.slice(0, 3).map((port, i) => (
+                  {expectedPorts.slice(0, 3).map((port) => (
                     <li key={port}>
                       {expectedPorts.length > 1
                         ? `App will start on http://localhost:${port}`
@@ -1292,7 +1180,6 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
               {showSetupPanel && (
                 <SetupPanel
                   projectId={project.id}
-                  projectPath={project.path}
                   onRecheck={refreshSetupPlan}
                   onRunClick={handleRun}
                 />

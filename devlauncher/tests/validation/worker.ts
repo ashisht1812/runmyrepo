@@ -167,11 +167,6 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchUrlStatus(url: string): Promise<number> {
-  const res = await fetch(url, { redirect: "manual" });
-  return res.status;
-}
-
 const STRICT_HTTP_STATUSES_BASE = [
   200, 301, 302, 304, 307, 308, 401, 403,
 ];
@@ -261,7 +256,6 @@ function verifyTaskStyleLogs(
   projectType: string | null,
   framework: string | null,
 ): { ok: boolean; detail: string } {
-  const t = tail.toLowerCase();
   const fw = (framework ?? "").toLowerCase();
   const pt = (projectType ?? "").toLowerCase();
   const patterns: RegExp[] = [
@@ -1001,7 +995,6 @@ async function main(): Promise<void> {
       result.launch.fallbackUsed = selectedProfile.source === "readme";
 
       emitProgress("launch");
-      const launchStart = performance.now();
       const launchDeadline = Date.now() + launchTimeoutMs;
       const startResult = await processServiceModule.processService.start(
         projectId,

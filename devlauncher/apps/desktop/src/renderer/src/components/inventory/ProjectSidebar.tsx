@@ -193,7 +193,7 @@ export function ProjectSidebar({
       return;
     }
     let cancelled = false;
-    window.devlauncher.health
+    void window.devlauncher.health
       .getHealthForProjects(unique)
       .then((map) => {
         if (!cancelled) setHealthByProjectId(map);
@@ -561,7 +561,7 @@ export function ProjectSidebar({
                 {menuItem('Open in editor', () => window.devlauncher.launch.openInVSCode(p.path))}
                 {menuItem('Open in terminal', () => window.devlauncher.launch.openInTerminal(p.path))}
                 {menuItem('Open folder in Explorer', () => window.devlauncher.launch.openFolder(p.path))}
-                {menuItem('Copy path', () => { navigator.clipboard.writeText(p.path); })}
+                {menuItem('Copy path', () => { void navigator.clipboard.writeText(p.path); })}
                 {menuItem(p.favorite ? 'Unfavorite' : 'Favorite', () => toggleFavorite({ preventDefault: () => {} } as React.MouseEvent, p))}
                 {menuItem('Remove from catalog', async () => {
                   await window.devlauncher.inventory.updateUserFields(p.id, { archived: true });

@@ -28,7 +28,6 @@ type Page = 'home' | 'settings';
 interface LayoutProps {
   currentPage: Page;
   onNavigate: (page: Page) => void;
-  sidebar: ReactNode;
   children: ReactNode;
   runningInstances: RunningInstance[];
   projects: Project[];
@@ -46,7 +45,6 @@ interface LayoutProps {
 export function Layout({
   currentPage,
   onNavigate,
-  sidebar,
   children,
   runningInstances,
   projects,
@@ -108,7 +106,7 @@ export function Layout({
               })()
             : 'runmyrepo';
     if (!window.devlauncher?.app?.setWindowTitle) return;
-    window.devlauncher.app.setWindowTitle(document.title);
+    void window.devlauncher.app.setWindowTitle(document.title);
   }, [currentPage, selectedProjectId, projects, cloneFlowRepoName]);
 
   return (

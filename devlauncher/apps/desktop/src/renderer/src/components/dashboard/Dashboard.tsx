@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, type KeyboardEvent } from 'react';
-import type { Project, ProjectSession, RunningInstance, ProjectHealth, HealthCheckIssue, ScanRoot } from '@devlauncher/shared';
+import type { Project, RunningInstance, ProjectHealth, HealthCheckIssue, ScanRoot } from '@devlauncher/shared';
 import { heuristicClonePreview, detectedStackPhrase } from '../../lib/clone-url-heuristic';
 import { relativeTime, getProjectDisplayName, truncateWithEllipsis, isBareDriveOrGhostProject } from '../../lib/utils';
 
@@ -521,7 +521,6 @@ interface DashboardProps {
   changedProjects: Project[];
   activeProjects: RunningInstance[];
   projects: Project[];
-  sessions: Record<string, ProjectSession | null>;
   errorSessionIds: Set<string>;
   needsSetupIds?: Set<string>;
   onSelect: (projectId: string) => void;
@@ -536,33 +535,6 @@ interface AttentionItem {
   type: AttentionType;
 }
 
-function StatusBadge({ status }: { status: 'running' | 'stopped' | 'error' }) {
-  const config = {
-    running: {
-      dot: 'bg-[rgb(var(--color-success))]',
-      text: 'text-[rgb(var(--color-success))]',
-      label: 'Running',
-    },
-    stopped: {
-      dot: 'bg-[rgb(var(--color-text-tertiary))]',
-      text: 'text-[rgb(var(--color-text-tertiary))]',
-      label: 'Idle',
-    },
-    error: {
-      dot: 'bg-[rgb(var(--color-danger))]',
-      text: 'text-[rgb(var(--color-danger))]',
-      label: 'Error',
-    },
-  };
-  const { dot, text, label } = config[status];
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-medium ${text}`}>
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot} ${status === 'running' ? 'animate-pulse' : ''}`} aria-hidden />
-      {label}
-    </span>
-  );
-}
-
 export function Dashboard({
   resumeProjects,
   recentProjects,
@@ -571,7 +543,6 @@ export function Dashboard({
   changedProjects,
   activeProjects,
   projects,
-  sessions,
   errorSessionIds,
   needsSetupIds = new Set(),
   onSelect,
@@ -612,7 +583,7 @@ export function Dashboard({
     const ids = [...new Set([...attentionProjects.map((p) => p.id), ...recentProjects.slice(0, 5).map((p) => p.id)])];
     if (ids.length === 0) return;
     let cancelled = false;
-    window.devlauncher.health.getHealthForProjects(ids).then((map) => {
+    void window.devlauncher.health.getHealthForProjects(ids).then((map) => {
       if (!cancelled) setHealthByProjectId(map);
     });
     return () => { cancelled = true; };
@@ -728,9 +699,7 @@ export function Dashboard({
     return t > 0 && t < thirtyDaysAgo;
   }).length;
 
-  const runningHero = resumeProjects.length > 0 && activeProjects.find((r) => r.projectId === resumeProjects[0].id);
   const hero = resumeProjects[0];
-  const heroSession = hero ? sessions[hero.id] : null;
 
   return (
     <div className="flex-1 overflow-auto">

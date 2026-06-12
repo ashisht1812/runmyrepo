@@ -6,7 +6,6 @@ import { getProjectDisplayName } from '../../lib/utils';
 const DEBOUNCE_MS = 300;
 
 type CloneOption = 'full_setup' | 'clone_only' | 'preview';
-type ExistingOption = 'open_existing' | 'pull_latest' | 'clone_fresh';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -42,15 +41,6 @@ function DownloadIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
       <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function InfoIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4M12 8h.01" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -103,7 +93,7 @@ export function CommandPalette({
           setMetaLoading(true);
           setExistingCheck(null);
           setSelectedIndex(0);
-          window.devlauncher.clone.fetchMeta(ref.owner, ref.repo).then((res) => {
+          void window.devlauncher.clone.fetchMeta(ref.owner, ref.repo).then((res) => {
             if ('error' in res) {
               setMetaError(res.message);
               setMetaLoading(false);
@@ -111,7 +101,7 @@ export function CommandPalette({
             }
             setRepoMeta(res);
             setMetaLoading(false);
-            window.devlauncher.clone.checkExisting(ref.url).then((r) => {
+            void window.devlauncher.clone.checkExisting(ref.url).then((r) => {
               if (r.exists && r.projectId && r.path) setExistingCheck({ projectId: r.projectId, path: r.path });
               else setExistingCheck(null);
             });
@@ -176,7 +166,7 @@ export function CommandPalette({
               onSelectProject(existingCheck.projectId);
             } else if (clampedIndex === 1) {
               onClose();
-              window.devlauncher.clone.pullLatest(existingCheck.projectId).then((r) => {
+              void window.devlauncher.clone.pullLatest(existingCheck.projectId).then((r) => {
                 if (r.success) {
                   // Could show toast "Updated to latest"
                 }
@@ -269,7 +259,7 @@ export function CommandPalette({
                 <div className="space-y-0.5">
                   {[
                     { idx: 0, label: 'Open existing project', sublabel: existingCheck.path, action: () => { onClose(); onSelectProject(existingCheck.projectId); } },
-                    { idx: 1, label: 'Pull latest changes', sublabel: 'Run git pull on the existing clone', action: () => { onClose(); window.devlauncher.clone.pullLatest(existingCheck.projectId).then(() => {}); } },
+                    { idx: 1, label: 'Pull latest changes', sublabel: 'Run git pull on the existing clone', action: () => { onClose(); void window.devlauncher.clone.pullLatest(existingCheck.projectId).then(() => {}); } },
                     { idx: 2, label: 'Clone fresh copy', sublabel: 'Clone to a new directory alongside the existing one', action: () => { onClose(); onOpenCloneFlow({ repoRef, repoMeta, option: 'full_setup' }); },
                     },
                   ].map(({ idx, label, sublabel, action }) => (

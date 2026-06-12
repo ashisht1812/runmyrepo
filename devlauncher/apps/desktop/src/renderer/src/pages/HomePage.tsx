@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import type {
   Project,
-  ProjectSession,
   RunningInstance,
   HealthCheckIssue,
 } from "@devlauncher/shared";
@@ -13,7 +12,6 @@ import { showLaunchError } from "../lib/launch-error-toast";
 import type { CloneFlowSession } from "../App";
 
 const RESUME_COUNT = 3;
-const RECENT_COUNT = 5;
 
 interface HomePageProps {
   selectedId: string | null;
@@ -46,9 +44,6 @@ export function HomePage({
   onOpenCloneFlowFromUrl,
   onOpenCommandPalette: _onOpenCommandPalette,
 }: HomePageProps) {
-  const [sessions, setSessions] = useState<
-    Record<string, ProjectSession | null>
-  >({});
   const [errorSessionIds, setErrorSessionIds] = useState<Set<string>>(
     new Set(),
   );
@@ -62,28 +57,16 @@ export function HomePage({
     const idsWithError =
       await window.devlauncher.launch.getProjectIdsWithErrorSession();
     setErrorSessionIds(new Set(idsWithError));
-    const ids = [
-      ...new Set(
-        projects
-          .slice(0, Math.max(RESUME_COUNT, RECENT_COUNT))
-          .map((p) => p.id),
-      ),
-    ];
-    const sessionMap =
-      ids.length > 0
-        ? await window.devlauncher.launch.getLastSessions(ids)
-        : {};
-    setSessions(sessionMap);
     setDashboardLoading(false);
-  }, [projects]);
+  }, []);
 
   useEffect(() => {
-    loadDashboard();
+    void loadDashboard();
   }, [loadDashboard]);
 
   useEffect(() => {
     if (selectedId) return;
-    loadDashboard();
+    void loadDashboard();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const unsub = window.devlauncher.launch.onState(() => {
       if (debounceTimer) clearTimeout(debounceTimer);
@@ -97,7 +80,7 @@ export function HomePage({
 
   useEffect(() => {
     let cancelled = false;
-    window.devlauncher.app.checkGit().then((result) => {
+    void window.devlauncher.app.checkGit().then((result) => {
       if (!cancelled) setGitStatus(result);
     });
     return () => {
@@ -221,7 +204,6 @@ export function HomePage({
             changedProjects={changedProjects}
             activeProjects={activeProjects}
             projects={projects}
-            sessions={sessions}
             errorSessionIds={errorSessionIds}
             needsSetupIds={needsSetupIds}
             onSelect={onSelect}

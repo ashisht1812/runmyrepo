@@ -30,13 +30,11 @@ export default tseslint.config(
     rules: {
       // Catch common bugs
       '@typescript-eslint/no-explicit-any': 'warn',
-      // TODO(launch debt): re-elevate the two rules below to 'error' once the
-      // pre-existing violations are cleaned up (tracked in the issue list).
       '@typescript-eslint/no-unused-vars': [
-        'warn',
+        'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
-      '@typescript-eslint/no-floating-promises': 'warn',
+      '@typescript-eslint/no-floating-promises': 'error',
       'no-console': ['warn', { allow: ['warn', 'error', 'info', 'debug'] }],
 
       // Security

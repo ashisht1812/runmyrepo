@@ -110,7 +110,7 @@ export default function App() {
   const handleSelectProject = useCallback((id: string | null) => {
     setPage("home");
     setSelectedProjectId(id);
-    if (id && window.devlauncher) window.devlauncher.inventory.recordOpened(id);
+    if (id && window.devlauncher) void window.devlauncher.inventory.recordOpened(id);
   }, []);
 
   const loadProjects = useCallback(async () => {
@@ -127,8 +127,8 @@ export default function App() {
 
   useEffect(() => {
     if (!apiReady || !window.devlauncher) return;
-    loadProjects();
-    loadNeedsSetupIds();
+    void loadProjects();
+    void loadNeedsSetupIds();
   }, [apiReady, loadProjects, loadNeedsSetupIds]);
 
   useEffect(() => {
@@ -164,7 +164,7 @@ export default function App() {
       const list = await window.devlauncher!.launch.listAll();
       setRunningInstances(list);
     };
-    load();
+    void load();
     const unsub = window.devlauncher!.launch.onState(
       (list: RunningInstance[]) => {
         setRunningInstances(list);
@@ -178,7 +178,7 @@ export default function App() {
     let cancelled = false;
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const refreshErrors = () => {
-      window.devlauncher!.launch
+      void window.devlauncher!.launch
         .getProjectIdsWithErrorSession()
         .then((ids: string[]) => {
           if (!cancelled) setErrorSessionIds(new Set(ids));
@@ -202,8 +202,8 @@ export default function App() {
   useEffect(() => {
     if (!apiReady || !window.devlauncher) return;
     const unCatalog = window.devlauncher.inventory.onCatalogChanged(() => {
-      loadProjects();
-      loadNeedsSetupIds();
+      void loadProjects();
+      void loadNeedsSetupIds();
     });
     return unCatalog;
   }, [apiReady, loadProjects, loadNeedsSetupIds]);
@@ -352,7 +352,6 @@ export default function App() {
         attentionCount={attentionCount}
         selectedProjectId={selectedProjectId}
         onSelectProject={handleSelectProject}
-        sidebar={null}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         cloneFlowRepoName={cloneFlowSession?.repoRef.repo ?? null}
         demoMode={demoMode}

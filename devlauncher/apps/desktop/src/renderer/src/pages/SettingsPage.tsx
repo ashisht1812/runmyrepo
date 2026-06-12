@@ -78,7 +78,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
   }, []);
 
   useEffect(() => {
-    (async () => {
+    void (async () => {
       setLoading(true);
       await loadSettings();
       await loadRoots();
@@ -104,8 +104,8 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
     const unComplete = window.devlauncher.scan.onComplete((data) => {
       setScanState('complete');
       setScanCompleteMessage(`Found ${data.projectsDetected} projects across ${roots.length} roots.`);
-      loadRoots();
-      loadSettings();
+      void loadRoots();
+      void loadSettings();
       setTimeout(() => {
         setScanState('idle');
         setScanCompleteMessage(null);
@@ -185,7 +185,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
         if (isCloudPath) {
           showToast('This folder is synced by OneDrive or similar. Consider using a local folder like E:\\Projects for better performance.');
         }
-        window.devlauncher.scan.start();
+        void window.devlauncher.scan.start();
         setScanState('scanning');
         setScanProgress({ foldersScanned: 0, projectsDetected: 0 });
       } catch {
@@ -249,7 +249,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
   };
 
   const handleCancelScan = () => {
-    window.devlauncher.scan.cancel();
+    void window.devlauncher.scan.cancel();
     setScanState('cancelled');
     setTimeout(() => setScanState('idle'), 2000);
   };
@@ -291,7 +291,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
     }
     if (!settings) return;
     const next = { ...settings, excludePatterns: [...settings.excludePatterns, pattern] };
-    window.devlauncher.settings.save(next).then((result: unknown) => {
+    void window.devlauncher.settings.save(next).then((result: unknown) => {
       if (result && typeof result === 'object' && 'error' in result && typeof (result as { error: string }).error === 'string') {
         setExclusionError((result as { error: string }).error);
         return;
@@ -306,7 +306,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
   const removeExclusion = (pattern: string) => {
     if (!settings) return;
     const next = { ...settings, excludePatterns: settings.excludePatterns.filter((p) => p !== pattern) };
-    window.devlauncher.settings.save(next).then((result: unknown) => {
+    void window.devlauncher.settings.save(next).then((result: unknown) => {
       if (result && typeof result === 'object' && 'error' in result) return;
       setSettings(Array.isArray((result as AppSettings)?.excludePatterns) ? (result as AppSettings) : next);
     });

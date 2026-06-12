@@ -16,7 +16,6 @@ import { isSdkOrSystemPath, pathIncludesRecycleBin } from './scan-service.js';
 import { invalidateByKey } from './cache-service.js';
 import { getMainWindow } from '../window.js';
 import { logger } from '../infra/logger.js';
-import type { Project } from '@devlauncher/shared';
 
 const DEBOUNCE_MS = 2000;
 const NOTIFY_DEBOUNCE_MS = 300;
@@ -50,14 +49,11 @@ let unlinkDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let notifyDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const pendingAddDirs = new Set<string>();
 const pendingUnlinkDirs = new Set<string>();
-let pendingNotify = false;
 
 function scheduleNotify() {
-  pendingNotify = true;
   if (notifyDebounceTimer) return;
   notifyDebounceTimer = setTimeout(() => {
     notifyDebounceTimer = null;
-    pendingNotify = false;
     const win = getMainWindow();
     if (win && !win.isDestroyed()) {
       win.webContents.send('inventory:changed', {});
@@ -241,7 +237,6 @@ export function stopWatching(): void {
   }
   pendingAddDirs.clear();
   pendingUnlinkDirs.clear();
-  pendingNotify = false;
   for (const w of watchers) {
     try {
       w.close();

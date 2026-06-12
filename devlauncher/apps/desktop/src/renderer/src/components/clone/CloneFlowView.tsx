@@ -133,16 +133,6 @@ function SpinnerIcon() {
   );
 }
 
-function FailIcon() {
-  return (
-    <span className="flex h-5 w-5 items-center justify-center text-[rgb(var(--color-danger))]">
-      <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 20 20">
-        <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-      </svg>
-    </span>
-  );
-}
-
 function PendingIcon() {
   return (
     <span className="flex h-5 w-5 items-center justify-center text-[rgb(var(--color-text-tertiary))]">
@@ -705,11 +695,11 @@ export function CloneFlowView({
 
   useEffect(() => {
     let cancelled = false;
-    window.devlauncher.settings.get().then((settings) => {
+    void window.devlauncher.settings.get().then((settings) => {
       if (cancelled) return;
       const last = settings.lastCloneDestination?.trim();
       if (last) {
-        window.devlauncher.clone.resolveDestination(repoRef.repo, last).then((resolved) => {
+        void window.devlauncher.clone.resolveDestination(repoRef.repo, last).then((resolved) => {
           if (!cancelled) setDestination(resolved);
         });
       } else {
@@ -720,7 +710,7 @@ export function CloneFlowView({
   }, [repoRef.repo]);
 
   useEffect(() => {
-    window.devlauncher.clone.checkExisting(repoRef.url).then((r) => {
+    void window.devlauncher.clone.checkExisting(repoRef.url).then((r) => {
       if (r.exists && r.projectId && r.path) setExistingRepo({ projectId: r.projectId, path: r.path });
     });
   }, [repoRef.url]);
@@ -772,11 +762,11 @@ export function CloneFlowView({
       setLowDiskInline(null);
       return;
     }
-    window.devlauncher.clone.destinationExists(destination).then((r) => setDestinationExists(r.exists));
+    void window.devlauncher.clone.destinationExists(destination).then((r) => setDestinationExists(r.exists));
     const sizeKB = repoMeta?.sizeKB ?? 0;
     const requiredBytes = sizeKB * 1024 * 2;
     if (requiredBytes > 0) {
-      window.devlauncher.clone.getFreeDiskSpace(destination).then(({ freeBytes }) => {
+      void window.devlauncher.clone.getFreeDiskSpace(destination).then(({ freeBytes }) => {
         if (requiredBytes > 0.8 * freeBytes) setLowDiskInline({ freeBytes, requiredBytes });
         else setLowDiskInline(null);
       });
@@ -786,8 +776,8 @@ export function CloneFlowView({
   }, [destination, repoMeta?.sizeKB]);
 
   const saveLastCloneDestination = useCallback((basePath: string) => {
-    window.devlauncher.settings.get().then((s) => {
-      window.devlauncher.settings.save({ ...s, lastCloneDestination: basePath });
+    void window.devlauncher.settings.get().then((s) => {
+      void window.devlauncher.settings.save({ ...s, lastCloneDestination: basePath });
     });
   }, []);
 
@@ -981,7 +971,7 @@ export function CloneFlowView({
   }, [projectId, onRunProject, onSelectProject, onClose]);
 
   const handleCancelClone = useCallback(() => {
-    if (sessionId) window.devlauncher.clone.cancel(sessionId);
+    if (sessionId) void window.devlauncher.clone.cancel(sessionId);
   }, [sessionId]);
 
   const meta = repoMeta;
@@ -1024,7 +1014,7 @@ export function CloneFlowView({
                   const opt = lowDiskWarning.effectiveOption;
                   setLowDiskWarning(null);
                   startRequestedRef.current = true;
-                  doClone(opt);
+                  void doClone(opt);
                 }}
                 className="rounded bg-[rgb(var(--color-accent))] px-3 py-1.5 text-[13px] font-medium text-white hover:opacity-90"
               >
@@ -1517,7 +1507,7 @@ export function CloneFlowView({
             {cloneError && (
               <CloneErrorBlock
                 rawError={cloneResult?.error}
-                onRetry={() => { setCloneResult(null); startClone(); }}
+                onRetry={() => { setCloneResult(null); void startClone(); }}
                 onBack={onClose}
               />
             )}
@@ -1715,7 +1705,7 @@ export function CloneFlowView({
                     onCancel={
                       projectId && installingStepId === 'dep_node'
                         ? () => {
-                            window.devlauncher.setup.cancelStep(projectId, 'dep_node');
+                            void window.devlauncher.setup.cancelStep(projectId, 'dep_node');
                             setInstallingStepId(null);
                             setStepProgressMsg('');
                             setStepProgressCount(null);

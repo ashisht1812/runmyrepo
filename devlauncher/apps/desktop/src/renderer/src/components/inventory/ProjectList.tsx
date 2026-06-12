@@ -243,7 +243,7 @@ export function ProjectList({ selectedId, onSelect }: ProjectListProps) {
       return;
     }
     let cancelled = false;
-    window.devlauncher.health.getHealthForProjects(projects.map((p) => p.id)).then((map) => {
+    void window.devlauncher.health.getHealthForProjects(projects.map((p) => p.id)).then((map) => {
       if (!cancelled) setHealthByProjectId(map);
     });
     return () => {
@@ -265,15 +265,15 @@ export function ProjectList({ selectedId, onSelect }: ProjectListProps) {
   }, [search, typeFilter, sort, favoritesOnly]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   useEffect(() => {
     const unProject = window.devlauncher.scan.onProject(() => {
-      load();
+      void load();
     });
     const unComplete = window.devlauncher.scan.onComplete(() => {
-      load();
+      void load();
     });
     return () => {
       unProject();
@@ -283,14 +283,14 @@ export function ProjectList({ selectedId, onSelect }: ProjectListProps) {
 
   useEffect(() => {
     const unCatalog = window.devlauncher.inventory.onCatalogChanged(() => {
-      load();
+      void load();
     });
     return unCatalog;
   }, [load]);
 
   useEffect(() => {
     let cancelled = false;
-    window.devlauncher.launch.listRunning().then((list) => {
+    void window.devlauncher.launch.listRunning().then((list) => {
       if (!cancelled) setRunningInstances(list);
     });
     const unsub = window.devlauncher.launch.onState((list) => {
@@ -307,7 +307,7 @@ export function ProjectList({ selectedId, onSelect }: ProjectListProps) {
     await window.devlauncher.inventory.updateUserFields(project.id, {
       favorite: !project.favorite,
     });
-    load();
+    void load();
   };
 
   return (

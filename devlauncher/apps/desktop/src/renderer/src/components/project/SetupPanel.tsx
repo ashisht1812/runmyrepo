@@ -16,7 +16,6 @@ import { RustCargoMissingActions } from '../setup/RustCargoMissingActions';
 
 interface SetupPanelProps {
   projectId: string;
-  projectPath: string;
   onRecheck: () => void;
   onRunClick: () => void;
 }
@@ -153,7 +152,7 @@ function isBlocker(s: SetupChecklistItem): s is BlockerStep {
   return s.kind === 'blocker';
 }
 
-export function SetupPanel({ projectId, projectPath, onRecheck, onRunClick }: SetupPanelProps) {
+export function SetupPanel({ projectId, onRecheck, onRunClick }: SetupPanelProps) {
   const [plan, setPlan] = useState<SetupPlan | null>(null);
   const [installingStepId, setInstallingStepId] = useState<string | null>(null);
   const [installingPrereqId, setInstallingPrereqId] = useState<string | null>(null);
@@ -175,7 +174,7 @@ export function SetupPanel({ projectId, projectPath, onRecheck, onRunClick }: Se
   }, [projectId]);
 
   useEffect(() => {
-    loadPlan();
+    void loadPlan();
   }, [loadPlan]);
 
   useEffect(() => {
@@ -592,7 +591,7 @@ export function SetupPanel({ projectId, projectPath, onRecheck, onRunClick }: Se
                           rel="noopener noreferrer"
                           onClick={(e) => {
                             e.preventDefault();
-                            window.devlauncher.launch.openUrl(s.downloadLink!);
+                            void window.devlauncher.launch.openUrl(s.downloadLink!);
                           }}
                           className="rounded border border-[#b45309] bg-transparent px-2.5 py-1 text-[11px] font-medium text-[#b45309] hover:bg-[rgb(var(--color-warning))]/10"
                         >
@@ -702,29 +701,18 @@ function EnvVarRow({
   onSaved: () => void;
 }) {
   const [value, setValue] = useState(varInfo.value);
-  const [saving, setSaving] = useState(false);
 
   const handleBlur = async () => {
     if (value === varInfo.value) return;
-    setSaving(true);
-    try {
-      await window.devlauncher.setup.updateEnvVar(projectId, varInfo.key, value);
-      onSaved();
-    } finally {
-      setSaving(false);
-    }
+    await window.devlauncher.setup.updateEnvVar(projectId, varInfo.key, value);
+    onSaved();
   };
 
   const handleGenerate = async () => {
     const secret = await window.devlauncher.setup.generateSecret();
     setValue(secret);
-    setSaving(true);
-    try {
-      await window.devlauncher.setup.updateEnvVar(projectId, varInfo.key, secret);
-      onSaved();
-    } finally {
-      setSaving(false);
-    }
+    await window.devlauncher.setup.updateEnvVar(projectId, varInfo.key, secret);
+    onSaved();
   };
 
   return (

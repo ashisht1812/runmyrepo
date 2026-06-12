@@ -53,7 +53,7 @@ if (gotTheLock) {
   });
 }
 
-app.whenReady().then(() => {
+void app.whenReady().then(() => {
   if (process.argv.includes('--auto-test')) {
     void runAutoTestReal()
       .then(() => {

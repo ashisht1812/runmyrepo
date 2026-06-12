@@ -28,7 +28,6 @@ import {
   isCargoVersionCheckPassing,
   projectTreeHasCargoTomlWithinDepth,
   resolveCargoExe,
-  resolveCargoExeForInstallEnv,
 } from "./setup-analysis-service.js";
 import { invalidateByKey } from "./cache-service.js";
 import {
