@@ -9,6 +9,9 @@
     "build": "node scripts/run-desktop.js build",
     "preview": "node scripts/run-desktop.js preview",
     "package": "node scripts/run-desktop.js package",
+    "validate:agents:legacy": "node tests/validation/tsx.js scripts/validate-agent-setup.mjs --mode manifest --manifest tests/validation/repos-launch-only-100.json --limit 100 --output tests/validation/agent-setup-legacy.json",
+    "validate:agents:local": "node tests/validation/tsx.js scripts/validate-agent-setup.mjs --mode local --root tests/e2e-real/repos --limit 100 --output tests/validation/agent-setup-local.json",
+    "validate:agents:claude-topic": "node tests/validation/tsx.js scripts/validate-agent-setup.mjs --mode topic --topic claude-skills --limit 100 --output tests/validation/agent-setup-claude-topic.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"
   },

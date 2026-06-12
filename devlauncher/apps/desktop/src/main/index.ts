@@ -11,6 +11,7 @@ import { registerHealthIpc } from './ipc/health.ipc.js';
 import { registerSetupIpc } from './ipc/setup.ipc.js';
 import { registerCloneIpc } from './ipc/clone.ipc.js';
 import { registerAppIpc } from './ipc/app.ipc.js';
+import { registerAgentIpc } from './ipc/agent.ipc.js';
 import { getSettings } from './services/config-service.js';
 import { startWatching, stopWatching } from './services/watch-service.js';
 import { cleanOrphans, processService } from './services/process-service.js';
@@ -86,6 +87,7 @@ app.whenReady().then(() => {
   registerSetupIpc();
   registerCloneIpc();
   registerAppIpc();
+  registerAgentIpc();
 
   createMainWindow();
   // Defer watcher start so the window renders before chokidar enumerates the directory tree

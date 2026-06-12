@@ -49,6 +49,10 @@ function authHeaders(): Record<string, string> {
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
+function encodePathSegments(filePath: string): string {
+  return filePath.split('/').map(encodeURIComponent).join('/');
+}
+
 async function ghFetch(url: string): Promise<Response> {
   return fetch(url, {
     method: 'GET',
@@ -58,6 +62,30 @@ async function ghFetch(url: string): Promise<Response> {
       ...authHeaders(),
     },
   });
+}
+
+export async function fetchRepoTree(
+  owner: string,
+  repo: string,
+  branch: string,
+): Promise<Array<{ path: string; type: "blob" | "tree"; size?: number }>> {
+  const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
+  const res = await ghFetch(url);
+  if (res.status === 404) return [];
+  if (!res.ok) {
+    if (res.status === 403 && res.headers.get("X-RateLimit-Remaining") === "0") {
+      const reset = res.headers.get("X-RateLimit-Reset");
+      const retryAfter = reset
+        ? Math.max(0, parseInt(reset, 10) - Math.floor(Date.now() / 1000))
+        : 3600;
+      throw new GitHubApiError("Rate limited", "RATE_LIMITED", retryAfter);
+    }
+    throw new GitHubApiError(res.statusText || "Request failed", "NETWORK_ERROR");
+  }
+  const obj = (await res.json()) as {
+    tree?: Array<{ path: string; type: "blob" | "tree"; size?: number }>;
+  };
+  return Array.isArray(obj.tree) ? obj.tree : [];
 }
 
 /**
@@ -146,7 +174,7 @@ export async function fetchDirectoryListing(
   path: string = '',
   branch?: string
 ): Promise<string[]> {
-  const pathPart = path ? `/${encodeURIComponent(path)}` : '';
+  const pathPart = path ? `/${encodePathSegments(path)}` : '';
   const ref = branch ? `?ref=${encodeURIComponent(branch)}` : '';
   const url = `https://api.github.com/repos/${owner}/${repo}/contents${pathPart}${ref}`;
   const res = await ghFetch(url);
@@ -175,7 +203,7 @@ export async function fetchFileContent(
   filePath: string,
   branch?: string
 ): Promise<string | null> {
-  const pathPart = encodeURIComponent(filePath);
+  const pathPart = encodePathSegments(filePath);
   const ref = branch ? `?ref=${encodeURIComponent(branch)}` : '';
   const url = `https://api.github.com/repos/${owner}/${repo}/contents/${pathPart}${ref}`;
   const res = await ghFetch(url);
