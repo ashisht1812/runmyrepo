@@ -7,7 +7,7 @@ export const rubyDetector: Detector = async ({ folderPath, signature, readFile }
   const gemfile = await readFile('Gemfile');
   if (!gemfile) return null;
 
-  let type: ProjectType = 'ruby_web_app';
+  const type: ProjectType = 'ruby_web_app';
   let framework: string | null = null;
   const deps = gemfile.toLowerCase();
 
