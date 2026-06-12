@@ -83,3 +83,4 @@ _foreground-tee.txt
 # Archives and bulky binaries
 *.rar
 *.7z
+.gstack/

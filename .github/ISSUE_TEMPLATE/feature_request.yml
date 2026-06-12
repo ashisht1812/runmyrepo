@@ -1,0 +1,25 @@
+name: 💡 Feature request
+description: Suggest a new stack, detector, or capability
+labels: ["enhancement", "awaiting-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the situation where you hit the limit — e.g. "Repos using X aren't detected" or "I always have to manually do Y after launch."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+    validations:
+      required: true
+  - type: input
+    id: example-repo
+    attributes:
+      label: Example repo (if applicable)
+      description: A public repo that demonstrates the stack or scenario — lets us add it to the validation matrix.
+      placeholder: https://github.com/owner/repo
+    validations:
+      required: false

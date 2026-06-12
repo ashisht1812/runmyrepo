@@ -9,6 +9,8 @@
 A Windows desktop app that turns repositories into running apps —
 clone, detect the stack, install, configure, launch. **100% local.**
 
+<i>Built because I was tired of losing afternoons to other people's setup instructions.</i>
+
 <p>
   <a href="https://github.com/ashisht1812/runmyrepo/releases"><img src="https://img.shields.io/badge/⬇%20Download%20for%20Windows-free-2ea44f?style=for-the-badge" alt="Download for Windows" /></a>
 </p>

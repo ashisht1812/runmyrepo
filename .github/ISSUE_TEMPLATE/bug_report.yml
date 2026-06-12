@@ -1,0 +1,44 @@
+name: 🐛 Bug report
+description: Something didn't work — a repo failed to run, the app crashed, or behavior was wrong
+labels: ["bug", "awaiting-triage"]
+body:
+  - type: input
+    id: repo-url
+    attributes:
+      label: Repo you were trying to run
+      description: The GitHub URL (or "local project — <stack>") you pasted when it went wrong. This is the single most useful field.
+      placeholder: https://github.com/owner/repo
+    validations:
+      required: false
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what did you see instead?
+      placeholder: Pasted the URL, clicked Run, install completed but the launch hung at...
+    validations:
+      required: true
+  - type: textarea
+    id: blockers
+    attributes:
+      label: Blockers panel / error text
+      description: If the app showed a blocker or error, paste its text here.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "In the app: open the project's Logs panel and copy the relevant tail. App data folder: Settings → About → Open data folder."
+      render: text
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: runmyrepo version & Windows version
+      description: Settings → About shows the app version.
+      placeholder: runmyrepo 0.1.0 · Windows 11 24H2
+    validations:
+      required: true
