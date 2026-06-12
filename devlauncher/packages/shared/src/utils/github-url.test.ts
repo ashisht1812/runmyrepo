@@ -57,6 +57,24 @@ describe('parseGitHubUrl', () => {
     expect(r!.cloneTransport).toBe('https');
   });
 
+  it('parses github.com/owner/repo without scheme', () => {
+    const r = parseGitHubUrl('github.com/OpenCut-app/OpenCut');
+    expect(r).not.toBeNull();
+    expect(r!.owner).toBe('OpenCut-app');
+    expect(r!.repo).toBe('OpenCut');
+    expect(r!.cloneUrl).toBe('https://github.com/OpenCut-app/OpenCut.git');
+    expect(r!.cloneTransport).toBe('https');
+  });
+
+  it('parses github.com/owner/repo.git without scheme', () => {
+    const r = parseGitHubUrl('github.com/user/repo.git');
+    expect(r).not.toBeNull();
+    expect(r!.owner).toBe('user');
+    expect(r!.repo).toBe('repo');
+    expect(r!.cloneUrl).toBe('https://github.com/user/repo.git');
+    expect(r!.cloneTransport).toBe('https');
+  });
+
   it('parses repo URL with query string (GitHub tab links)', () => {
     const r = parseGitHubUrl('https://github.com/Super-Maker-AI/awesome-nano-banana?tab=readme-ov-file');
     expect(r).not.toBeNull();
@@ -99,6 +117,7 @@ describe('isGitHubUrl', () => {
   it('returns true for valid GitHub URLs', () => {
     expect(isGitHubUrl('https://github.com/open-webui/open-webui')).toBe(true);
     expect(isGitHubUrl('https://github.com/user/repo.git')).toBe(true);
+    expect(isGitHubUrl('github.com/OpenCut-app/OpenCut')).toBe(true);
     expect(isGitHubUrl('git@github.com:user/repo.git')).toBe(true);
   });
 

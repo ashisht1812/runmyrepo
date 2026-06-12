@@ -7,3 +7,4 @@ export * from './project-health.js';
 export * from './setup.js';
 export * from './clone.js';
 export * from './failure-taxonomy.js';
+export * from './agent-setup.js';

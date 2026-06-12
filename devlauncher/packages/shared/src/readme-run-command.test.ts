@@ -27,12 +27,27 @@ describe("isReadmeRunCommand", () => {
     expect(isReadmeRunCommand("// Start server")).toBe(false);
     expect(isReadmeRunCommand("extern crate foo")).toBe(false);
     expect(isReadmeRunCommand("1 - 18")).toBe(false);
+    expect(isReadmeRunCommand("3. Start the development server:")).toBe(false);
+    expect(isReadmeRunCommand("If you are using Maven, you can start the application on the command-line as follows:")).toBe(false);
+    expect(isReadmeRunCommand(".flex-start {")).toBe(false);
+    expect(isReadmeRunCommand("| Starts local dev server at |")).toBe(false);
+    expect(isReadmeRunCommand("supabase start")).toBe(false);
     expect(isReadmeRunCommand("NEXTAUTH_URL=http://localhost:3000")).toBe(
       false,
     );
     expect(isReadmeRunCommand("npm run build")).toBe(false);
     expect(isReadmeRunCommand("npm run setup")).toBe(false);
     expect(isReadmeRunCommand("go get -u github.com/go-chi/chi/v5")).toBe(
+      false,
+    );
+  });
+
+  it("rejects shell control syntax in README-derived run commands", () => {
+    expect(isReadmeRunCommand("npm run dev && calc")).toBe(false);
+    expect(isReadmeRunCommand("npm run dev; calc")).toBe(false);
+    expect(isReadmeRunCommand("npm run dev | tee out.log")).toBe(false);
+    expect(isReadmeRunCommand("cd apps/web && npm run dev")).toBe(true);
+    expect(isReadmeRunCommand("cd apps/web && npm run dev && calc")).toBe(
       false,
     );
   });
@@ -118,6 +133,20 @@ describe("rankReadmeRunCommandLines", () => {
       },
     );
     expect(ranked[0]).toContain("8080");
+  });
+
+  it("filters prose and keeps real commands ahead of README instruction text", () => {
+    const ranked = rankReadmeRunCommandLines(
+      [
+        { line: "3. Start the development server:", fromRunSection: true },
+        { line: "If you are using Maven, you can start the application on the command-line as follows:", fromRunSection: true },
+        { line: "pnpm dev", fromRunSection: true },
+      ],
+      {
+        parseableChecker: () => true,
+      },
+    );
+    expect(ranked).toEqual(["pnpm dev"]);
   });
 });
 

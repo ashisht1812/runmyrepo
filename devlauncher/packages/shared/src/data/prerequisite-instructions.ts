@@ -87,6 +87,16 @@ const instructions: Record<string, PrerequisiteInstruction> = {
     downloadNote: 'Run `npm install -g pnpm` in any terminal, or `corepack enable` if using Node 16.10+.',
     verifyCommand: 'pnpm --version',
   },
+  bun: {
+    title: 'Bun',
+    description: 'Bun is a fast JavaScript runtime and package manager. This project uses Bun for dependency installation and scripts.',
+    whyTemplate:
+      'This project declares Bun in packageManager or lockfiles. Using npm/yarn/pnpm can fail or produce an incompatible dependency tree.',
+    downloadUrl: 'https://bun.sh/docs/installation',
+    downloadNote: 'Install Bun, then open a new terminal so PATH refreshes.',
+    verifyCommand: 'bun --version',
+    extraNotes: ['On Windows, restart your terminal (or app) after installation so `bun` is available on PATH.'],
+  },
   postgresql: {
     title: 'PostgreSQL',
     description: 'PostgreSQL is a database server this project uses to store data.',
@@ -119,6 +129,20 @@ const instructions: Record<string, PrerequisiteInstruction> = {
       'On Windows, the installer usually sets JAVA_HOME automatically.',
     ],
   },
+  dotnet: {
+    title: '.NET SDK',
+    description: '.NET SDK is required to restore NuGet packages and run this project.',
+    whyTemplate:
+      'This repository contains .NET project files (`.csproj`/`.sln`). Runmyrepo must detect a compatible .NET SDK before restore and launch.',
+    downloadUrl: 'https://dotnet.microsoft.com/download',
+    downloadNote:
+      'Install the SDK version required by the repository (not just the runtime), then restart your terminal.',
+    verifyCommand: 'dotnet --list-sdks',
+    extraNotes: [
+      'If setup says .NET 9+ is required, install the .NET 9 SDK specifically.',
+      'If `dotnet --list-sdks` is empty, only runtime is installed; add the SDK and retry.',
+    ],
+  },
   maven: {
     title: 'Maven',
     description: 'Maven is a build tool for Java projects that manages dependencies and compilation.',
@@ -143,7 +167,7 @@ const instructions: Record<string, PrerequisiteInstruction> = {
     whyTemplate: 'This project has a Cargo.toml which requires Rust (rustc + cargo) to build and run.',
     downloadUrl: 'https://rustup.rs/',
     downloadNote: 'Run the rustup installer. It installs rustc, cargo, and rustup. Restart your terminal after install.',
-    verifyCommand: 'rustc --version',
+    verifyCommand: 'cargo --version',
     extraNotes: [
       "Cargo (Rust's package manager) downloads and compiles dependencies automatically on first build.",
       'First build may take several minutes as it compiles all dependencies from source.',
@@ -185,6 +209,19 @@ const instructions: Record<string, PrerequisiteInstruction> = {
     verifyCommand: 'composer --version',
     extraNotes: [],
   },
+  flutter: {
+    title: 'Flutter SDK',
+    description:
+      'Flutter is Google\'s UI toolkit for building natively compiled apps for mobile, web, and desktop from a single codebase.',
+    whyTemplate: 'This project has a pubspec.yaml, which means it uses Dart and the Flutter tooling.',
+    downloadUrl: 'https://docs.flutter.dev/get-started/install/windows',
+    downloadNote:
+      'Install the Flutter SDK, run `flutter doctor`, and add the `flutter` binary directory to your PATH.',
+    verifyCommand: 'flutter --version',
+    extraNotes: [
+      'Android Studio / VS Code + Flutter extensions are optional but recommended for mobile targets.',
+    ],
+  },
 };
 
 /** Map setup step id (e.g. prereq_node) to instruction key. */
@@ -196,6 +233,8 @@ export function getPrerequisiteInstructionKey(stepId: string): string {
   if (stepId === 'prereq_git') return 'git';
   if (stepId === 'prereq_yarn') return 'yarn';
   if (stepId === 'prereq_pnpm') return 'pnpm';
+  if (stepId === 'prereq_bun') return 'bun';
+  if (stepId === 'prereq_flutter') return 'flutter';
   if (stepId === 'prereq_postgresql') return 'postgresql';
   if (stepId === 'prereq_redis') return 'redis';
   return stepId.replace(/^prereq_/, '');

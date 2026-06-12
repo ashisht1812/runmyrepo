@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getLaunchBlockedReason } from "./setup-launch-guard.js";
+import {
+  getActiveBlockerWarnings,
+  getLaunchBlockedReason,
+} from "./setup-launch-guard.js";
 import type { SetupPlan } from "./models/setup.js";
 
 const basePlan = (): Omit<SetupPlan, "steps"> => ({
@@ -86,6 +89,26 @@ describe("getLaunchBlockedReason", () => {
       ],
     };
     expect(getLaunchBlockedReason(plan)).toBeNull();
+  });
+
+  it("returns active blocker steps for confirm UX", () => {
+    const plan: SetupPlan = {
+      ...basePlan(),
+      steps: [
+        {
+          id: "b1",
+          kind: "blocker",
+          title: "Postgres",
+          status: "fail",
+          actionType: "blocker",
+          message: "DB not running",
+          severity: "soft",
+        },
+      ],
+    };
+    const w = getActiveBlockerWarnings(plan);
+    expect(w).toHaveLength(1);
+    expect(w[0]!.title).toBe("Postgres");
   });
 
   it("ignores blocker rows for launch gating", () => {

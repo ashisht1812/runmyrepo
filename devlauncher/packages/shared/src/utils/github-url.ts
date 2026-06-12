@@ -71,8 +71,10 @@ export function parseGitHubUrl(input: string): GitHubRepoRef | null {
     };
   }
 
-  // https://github.com/{owner}/{repo}.git
-  const withDotGit = rawNoSuffix.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+?)\.git\/?$/i);
+  // github.com/{owner}/{repo}.git (optional scheme)
+  const withDotGit = rawNoSuffix.match(
+    /^(?:https?:\/\/)?github\.com\/([^/]+)\/([^/]+?)\.git\/?$/i
+  );
   if (withDotGit) {
     owner = withDotGit[1]!;
     repo = withDotGit[2]!;
@@ -89,8 +91,10 @@ export function parseGitHubUrl(input: string): GitHubRepoRef | null {
     };
   }
 
-  // https://github.com/{owner}/{repo} or https://github.com/{owner}/{repo}/
-  const standard = rawNoSuffix.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/?$/i);
+  // github.com/{owner}/{repo} (optional scheme)
+  const standard = rawNoSuffix.match(
+    /^(?:https?:\/\/)?github\.com\/([^/]+)\/([^/]+)\/?$/i
+  );
   if (standard) {
     owner = standard[1]!;
     repo = standard[2]!;
@@ -122,6 +126,28 @@ export function parseGitHubUrl(input: string): GitHubRepoRef | null {
       url,
       cloneUrl,
       cloneTransport: 'ssh',
+    };
+  }
+
+  // owner/repo shorthand (e.g. calcom/cal.com)
+  const shorthand = rawNoSuffix.match(/^([^/]+)\/([^/]+)$/);
+  if (
+    shorthand &&
+    !/^https?:\/\//i.test(rawNoSuffix) &&
+    !rawNoSuffix.startsWith('git@')
+  ) {
+    owner = shorthand[1]!;
+    repo = shorthand[2]!;
+    if (!validateOwnerRepo(owner, repo)) return null;
+    const normalizedUrl = `https://github.com/${owner}/${repo}`;
+    return {
+      owner,
+      repo,
+      branch: null,
+      subdirectory: null,
+      url: normalizedUrl,
+      cloneUrl: `https://github.com/${owner}/${repo}.git`,
+      cloneTransport: 'https',
     };
   }
 

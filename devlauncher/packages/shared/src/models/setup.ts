@@ -3,6 +3,7 @@
  */
 
 import type { RunDiagnostics } from "./failure-taxonomy.js";
+import type { AgentSetupSummary } from "./agent-setup.js";
 
 /** Status of a single setup step (pass = ready, fail = blocking, warning = optional issue, pending = not done, waiting = blocked by prerequisite). */
 export type SetupStepStatus =
@@ -195,6 +196,8 @@ export interface SetupPlan {
   partialRunReason?: string;
   /** Last structured diagnostics from analysis or policy (optional). */
   diagnostics?: RunDiagnostics;
+  /** Repo-local AI agent setup files, skills, commands, MCP configs, and static risk flags. */
+  agentSetup?: AgentSetupSummary;
 }
 
 /** Result of running one automated step (e.g. npm install). */
@@ -204,6 +207,8 @@ export interface SetupRunStepResult {
   stdout?: string;
   stderr?: string;
   errorMessage?: string;
+  /** Structured failure (e.g. missing Rust cargo on PATH during npm install). */
+  errorCode?: 'rust_cargo_missing';
 }
 
 /** Progress event sent during dependency install (package name, count, total). */
@@ -212,7 +217,8 @@ export interface StepProgressEvent {
   stepId: string;
   message: string;
   count?: number;
-  total?: number;
+  /** When set with `count`, determinate bar shows count/total. Use `null` to clear a stale total (same unit as count). */
+  total?: number | null;
 }
 
 /** Persisted setup state per project. */

@@ -29,7 +29,7 @@ export const SERVICES_DICTIONARY: ServiceDictionaryEntry[] = [
     isRequired: true,
     envPatterns: ['OPENAI_API_KEY', 'OPENAI_KEY'],
     npmPackages: ['openai'],
-    pipPackages: ['openai'],
+    pipPackages: ['openai', 'langchain-openai', 'langchain_openai'],
     dockerImages: [],
   },
   {

@@ -23,4 +23,6 @@ export interface AppSettings {
   defaultEditor: DefaultEditor;
   /** Last folder user chose for cloning; pre-fill next time but require confirmation. */
   lastCloneDestination?: string;
+  /** Windows: folder with cargo.exe (or full path to cargo.exe) when discovery fails. */
+  rustCargoBinDir?: string | null;
 }

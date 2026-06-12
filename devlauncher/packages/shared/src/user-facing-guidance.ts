@@ -1,3 +1,5 @@
+import type { RootCauseHint } from "./log-root-cause.js";
+
 /**
  * User-facing explanations when automation cannot finish: clarify repo vs environment vs RunMyRepo.
  * Used from Electron main and from the renderer so in-app errors match auto-test / IPC messaging.
@@ -60,14 +62,83 @@ ${RUNMYREPO_NOT_AT_FAULT}`;
 
 export function enrichSetupInstallFailure(message: string): string {
   if (alreadyHasGuidanceFooter(message)) return message;
+  const lowered = message.toLowerCase();
+  const isDotnetToolchainHint =
+    lowered.includes("netsdk1045") ||
+    lowered.includes("install a newer .net sdk") ||
+    lowered.includes(".net sdk not found") ||
+    lowered.includes("dotnet.microsoft.com/download") ||
+    /netsdk\d+/.test(lowered);
+  const dotnetWhatToDo = isDotnetToolchainHint
+    ? `What to do:
+• Install the **SDK** version the project needs, then confirm with \`dotnet --list-sdks\` in a new terminal.
+• Retry the setup step here, or run \`dotnet restore\` from the project folder.`
+    : `What to do:
+• Read the error text — often a download/registry timeout, engine mismatch, or permission issue.
+• In **Setup**, retry the install step, or run the same install command in a terminal from the project root.
+• On Windows, avoid running as Administrator unless the error explicitly mentions permission denied on system folders.`;
   return `${message}
 
-What to do:
-• Read the error text — often a network timeout, engine mismatch, or permission issue.
-• In **Setup**, retry the install step, or run the same install command in a terminal from the project root.
-• On Windows, avoid running as Administrator unless the error explicitly mentions permission denied on system folders.
+${dotnetWhatToDo}
 
 ${RUNMYREPO_NOT_AT_FAULT}`;
+}
+
+/**
+ * When `dotnet restore` fails because the machine is missing the right SDK / workload,
+ * map MSBuild output to a short headline + detail (used by setup automation and UI).
+ */
+export function explainDotnetRestoreFailure(logOutput: string): {
+  headline: string;
+  detail: string;
+} | null {
+  const t = (logOutput || "").replace(/\r/g, "");
+  if (!t.trim()) return null;
+
+  if (/NETSDK1045|does not support targeting\s+\.?net/i.test(t)) {
+    let ver: string | undefined;
+    const m = t.match(/targeting\s+\.?NET\s+([\d.]+)/i);
+    if (m) ver = m[1];
+    if (!ver) {
+      const m2 = t.match(/\bnet(\d+\.\d+)(?:[-.][\w\d.]+)?\b/i);
+      if (m2) ver = m2[1];
+    }
+    const major = ver ? ver.split(".")[0] : "";
+    const verPhrase = ver
+      ? `This project targets **.NET ${ver}** (for example \`net${ver}-windows\`). `
+      : "This project targets a **.NET version newer than your installed SDKs support**. ";
+    const sdkHint = major
+      ? `Install the **.NET ${major} SDK** (same major version as the project) from https://dotnet.microsoft.com/download .`
+      : `Install the **.NET SDK** that matches this project's \`TargetFramework\` from https://dotnet.microsoft.com/download .`;
+    return {
+      headline: "Install a newer .NET SDK",
+      detail: `${verPhrase}Restore failed because the SDK on this machine cannot build that target.\n\n${sdkHint} Open a **new** terminal and run \`dotnet --list-sdks\` to confirm it appears, then click **Retry** here or run \`dotnet restore\` in the project folder.`,
+    };
+  }
+
+  if (
+    /MSB4236/i.test(t) ||
+    /The SDK\s+[`'"]Microsoft\.NET\.Sdk[`'"]\s+was specified but could not be found/i.test(
+      t,
+    ) ||
+    /could not resolve sdk/i.test(t)
+  ) {
+    return {
+      headline: ".NET SDK not found",
+      detail:
+        "The **.NET SDK** is missing or not on PATH (the desktop **runtime** alone is not enough to restore packages).\n\nInstall the SDK from https://dotnet.microsoft.com/download , restart runmyrepo, and verify with \`dotnet --version\` in a terminal.",
+    };
+  }
+
+  if (/NETSDK1138/i.test(t)) {
+    return {
+      headline: "Target framework is out of support",
+      detail:
+        "This project uses a .NET target that your SDK treats as end-of-life. Update the repo's \`TargetFramework\` or install a current .NET SDK from https://dotnet.microsoft.com/download .",
+    };
+  }
+
+  return null;
 }
 
 export function enrichPreviewOrMetaFailure(message: string): string {
@@ -150,6 +221,15 @@ What to do:
 • Open **Logs** for this run and scroll for the first clear error (missing module, invalid env, database connection, etc.).
 • Compare with the repo **README** / **.env.example** for required steps.
 • If the app needs a database, create it or run Docker Compose as documented.
+
+${RUNMYREPO_NOT_AT_FAULT}`;
+}
+
+/** Session / instance lastError when logs match a known pattern (DB, proxy upstream, etc.). */
+export function enrichCrashWithRootCause(hint: RootCauseHint): string {
+  return `${hint.headline}
+
+${hint.suggestion}
 
 ${RUNMYREPO_NOT_AT_FAULT}`;
 }

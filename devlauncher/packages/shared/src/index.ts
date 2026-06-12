@@ -2,6 +2,7 @@ export * from "./models/index.js";
 export * from "./infer-launch-runtime-mode.js";
 export * from "./user-facing-guidance.js";
 export * from "./setup-launch-guard.js";
+export * from "./log-root-cause.js";
 export * from "./schema/schemas.js";
 export * from "./detectors/types.js";
 export * from "./utils/index.js";

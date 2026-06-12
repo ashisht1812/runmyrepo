@@ -2,7 +2,15 @@ import type {
   SetupPlan,
   PrerequisiteStep,
   DependencyStep,
+  BlockerStep,
 } from "./models/setup.js";
+
+/** Active setup blockers (e.g. DB not listening) — soft warnings; use before launch for confirm UX. */
+export function getActiveBlockerWarnings(plan: SetupPlan): BlockerStep[] {
+  return plan.steps.filter(
+    (s): s is BlockerStep => s.kind === "blocker" && s.status === "fail",
+  );
+}
 
 /**
  * Launch gating aligned with `runAutomatedStep` / setup UI:
@@ -17,6 +25,10 @@ export function getLaunchBlockedReason(plan: SetupPlan): string | null {
       const p = s as PrerequisiteStep;
       if (p.isRequired === false) continue;
       if (p.status === "pass" || p.status === "warning") continue;
+      const extra = p.description?.trim();
+      if (extra) {
+        return `${p.title} is not ready. ${extra}`;
+      }
       return `${p.title} is not ready. Finish setup (install or fix prerequisites) before running.`;
     }
     if (s.kind === "dependency") {

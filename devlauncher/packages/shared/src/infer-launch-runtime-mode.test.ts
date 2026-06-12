@@ -11,6 +11,24 @@ describe("inferLaunchRuntimeMode", () => {
     expect(inferLaunchRuntimeMode("python_web_app", {})).toBe("http");
   });
 
+  it("uses process when profile explicitly has no HTTP ports or URLs (Python CLI entry)", () => {
+    expect(
+      inferLaunchRuntimeMode("python_web_app", {
+        expectedPorts: [],
+        expectedUrls: [],
+      }),
+    ).toBe("process");
+  });
+
+  it("keeps http for Node when profile ports/urls are empty (default LaunchProfile shape)", () => {
+    expect(
+      inferLaunchRuntimeMode("node_web_app", {
+        expectedPorts: [],
+        expectedUrls: [],
+      }),
+    ).toBe("http");
+  });
+
   it("uses task for CLIs", () => {
     expect(inferLaunchRuntimeMode("go_cli", null)).toBe("task");
     expect(inferLaunchRuntimeMode("rust_cli", null)).toBe("task");

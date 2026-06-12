@@ -36,6 +36,18 @@ export function inferLaunchRuntimeMode(
   ) {
     return "http";
   }
+  /** Profile explicitly opted out of HTTP probe (e.g. Python `main_*.py` CLI script). */
+  const explicitNoHttpHints =
+    profile != null &&
+    Array.isArray(profile.expectedPorts) &&
+    Array.isArray(profile.expectedUrls) &&
+    profile.expectedPorts.length === 0 &&
+    profile.expectedUrls.length === 0;
+  // Only Python: Node/Dotnet/etc. profiles often default to empty port/url arrays —
+  // that must NOT force "process" mode (Windows HWND check) for headless dev servers.
+  if (explicitNoHttpHints && projectType === "python_web_app") {
+    return "process";
+  }
   if (
     projectType === "dotnet_desktop_app" ||
     projectType === "flutter_app" ||

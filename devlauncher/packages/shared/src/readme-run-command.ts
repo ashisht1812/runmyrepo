@@ -66,6 +66,91 @@ export function isObviouslyNotACommand(line: string): boolean {
   return false;
 }
 
+const README_RUN_COMMAND_PREFIXES = new Set([
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "npx",
+  "node",
+  "python",
+  "python3",
+  "py",
+  "uvicorn",
+  "gunicorn",
+  "hypercorn",
+  "granian",
+  "flask",
+  "streamlit",
+  "gradio",
+  "django-admin",
+  "go",
+  "air",
+  "cargo",
+  "ruby",
+  "rackup",
+  "foreman",
+  "bundle",
+  "rails",
+  "php",
+  "composer",
+  "symfony",
+  "dotnet",
+  "mvn",
+  "mvnw",
+  "./mvnw",
+  "gradle",
+  "gradlew",
+  "./gradlew",
+  "java",
+  "mix",
+  "iex",
+  "docker-compose",
+  "docker",
+  "make",
+  "bin/dev",
+]);
+
+function stripLeadingEnvAndCd(raw: string): string {
+  let s = stripShellPrompt(raw).trim();
+  const envPair = /^([A-Za-z_][A-Za-z0-9_]*)=(\S+)\s+/;
+  for (;;) {
+    const m = s.match(envPair);
+    if (!m) break;
+    s = s.slice(m[0].length).trim();
+  }
+  const cdAnd = /^cd\s+([^\s&]+?)\s*&&\s*(.+)$/i.exec(s);
+  if (cdAnd) {
+    s = cdAnd[2]!.trim();
+  }
+  return s;
+}
+
+function hasShellControlSyntax(line: string): boolean {
+  return /[;|<>`]/.test(line) || /(?:^|\s)(?:&&|\|\||&)(?:\s|$)/.test(line) || /\$\(/.test(line);
+}
+
+function looksLikeShellCommand(line: string): boolean {
+  const s = stripLeadingEnvAndCd(line);
+  if (!s) return false;
+  const token = s.split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (!token) return false;
+  if (README_RUN_COMMAND_PREFIXES.has(token)) return true;
+  if (/^(?:\.\/|\.\\)/.test(token)) {
+    return (
+      /\.(?:sh|bash|cmd|bat|ps1|py|rb|php|js|mjs|cjs|ts|jar)$/i.test(token) ||
+      /(?:^|[\\/])(?:bin[\\/][\w.-]+|mvnw|gradlew)$/i.test(token)
+    );
+  }
+  if (/^(?:[\w.-]+[\\/])+[\w.-]+$/i.test(token)) {
+    return (
+      /\.(?:sh|bash|cmd|bat|ps1|py|rb|php|js|mjs|cjs|ts|jar)$/i.test(token) ||
+      /(?:^|[\\/])bin[\\/][\w.-]+$/i.test(token)
+    );
+  }
+  return false;
+}
+
 const NON_RUN_PATTERNS: RegExp[] = [
   /^(?:npm|pnpm|yarn|bun)\s+(?:install|ci|add|remove|update|audit|outdated|init|create|link)\b/i,
   /^pip\s+(?:install|freeze|list|show|uninstall)\b/i,
@@ -123,6 +208,7 @@ const NON_RUN_PATTERNS: RegExp[] = [
   /^(?:npx|pnpm\s+dlx|yarn\s+dlx)\s+create-/i,
   /^npx\s+(?:prisma|drizzle|create-)/i,
   /^npx\s+supabase\b/i,
+  /^supabase\s+(?:start|db\s+\w+|migration|gen|login|init|link)\b/i,
   /^docker\s+(?:build|pull|push)\b/i,
   /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:build|compile|generate|bundle|dist|release|publish|pack|prepublish|postbuild)\b/i,
   /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:setup|init|create|scaffold|bootstrap|prepare|postinstall|preinstall)\b/i,
@@ -143,7 +229,13 @@ const NON_RUN_PATTERNS: RegExp[] = [
 export function isReadmeRunCommand(cmd: string): boolean {
   const t = stripShellPrompt(cmd).trim();
   if (!t || t.length < 4) return false;
+  if (hasShellControlSyntax(stripLeadingEnvAndCd(t))) return false;
   if (isObviouslyNotACommand(t)) return false;
+  if (/^\|.+\|\s*$/.test(t)) return false;
+  if (/^[.#]?[-_a-z0-9]+\s*\{.*\}?\s*$/i.test(t)) return false;
+  if (/^\d+[.)]\s+/.test(t) && !looksLikeShellCommand(t)) return false;
+  if (/:\s*$/.test(t) && !looksLikeShellCommand(t)) return false;
+  if (!looksLikeShellCommand(t)) return false;
   return !NON_RUN_PATTERNS.some((re) => re.test(t));
 }
 
@@ -352,6 +444,9 @@ export function rankReadmeRunCommandLines(
     if (port != null && new RegExp(`\\b${port}\\b`).test(line)) s += 40;
     if (/\b(?:dev|start|serve|runserver)\b/i.test(line)) s += 25;
     if (/^python3?\s+[\w./-]+\.py\b/i.test(line)) s += 15;
+    if (/^\d+[.)]\s+/.test(line)) s -= 120;
+    if (/:\s*$/.test(line)) s -= 160;
+    if (/^\|.+\|\s*$/.test(line)) s -= 200;
     if (!hasDevServerSignal(line)) s -= 80;
     return s;
   };
@@ -361,5 +456,11 @@ export function rankReadmeRunCommandLines(
     score: scoreLine(line, meta),
   }));
   scored.sort((a, b) => b.score - a.score || a.line.length - b.line.length);
-  return scored.filter((x) => x.score > 0).map((x) => x.line);
+  return scored
+    .filter(
+      (x) =>
+        x.score > 0 &&
+        (readmeLineMatchesRunPattern(x.line) || hasDevServerSignal(x.line)),
+    )
+    .map((x) => x.line);
 }

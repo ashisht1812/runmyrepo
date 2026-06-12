@@ -1,6 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 
+function nodeModulesDirReady(nmPath: string): boolean {
+  try {
+    if (!fs.existsSync(nmPath) || !fs.statSync(nmPath).isDirectory()) {
+      return false;
+    }
+    if (fs.readdirSync(nmPath).length > 0) return true;
+    const pnpmStore = path.join(nmPath, ".pnpm");
+    return fs.existsSync(pnpmStore) && fs.statSync(pnpmStore).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Root node_modules, or workspace packages under common monorepo folders
  * with a non-empty node_modules folder (Yarn/npm/pnpm workspaces).
@@ -9,26 +22,12 @@ import path from "node:path";
 export function rootOrWorkspaceNodeModulesPresent(
   projectPath: string,
 ): boolean {
-  const rootNm = path.join(projectPath, "node_modules");
-  try {
-    if (fs.existsSync(rootNm) && fs.statSync(rootNm).isDirectory()) {
-      if (fs.readdirSync(rootNm).length > 0) return true;
-    }
-  } catch {
-    // ignore
+  if (nodeModulesDirReady(path.join(projectPath, "node_modules"))) {
+    return true;
   }
   for (const one of ["frontend", "web", "client"]) {
-    try {
-      const wsNm = path.join(projectPath, one, "node_modules");
-      if (
-        fs.existsSync(wsNm) &&
-        fs.statSync(wsNm).isDirectory() &&
-        fs.readdirSync(wsNm).length > 0
-      ) {
-        return true;
-      }
-    } catch {
-      // ignore
+    if (nodeModulesDirReady(path.join(projectPath, one, "node_modules"))) {
+      return true;
     }
   }
   for (const seg of [
@@ -46,11 +45,8 @@ export function rootOrWorkspaceNodeModulesPresent(
       const entries = fs.readdirSync(base, { withFileTypes: true });
       for (const e of entries) {
         if (!e.isDirectory() || e.name.startsWith(".")) continue;
-        const wsNm = path.join(base, e.name, "node_modules");
         if (
-          fs.existsSync(wsNm) &&
-          fs.statSync(wsNm).isDirectory() &&
-          fs.readdirSync(wsNm).length > 0
+          nodeModulesDirReady(path.join(base, e.name, "node_modules"))
         ) {
           return true;
         }

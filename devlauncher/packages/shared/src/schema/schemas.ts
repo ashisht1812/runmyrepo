@@ -49,6 +49,10 @@ export const appSettingsSchema = z.object({
   defaultEditor: z.enum(['vscode', 'cursor', 'auto']).default('auto'),
   /** Last folder user chose for cloning; pre-fill next time but require confirmation. */
   lastCloneDestination: z.string().optional(),
+  /**
+   * Optional directory containing `cargo.exe` (or path to `cargo.exe`) when auto-detection fails on Windows.
+   */
+  rustCargoBinDir: z.string().nullable().optional(),
 });
 
 export type AppSettingsInput = z.input<typeof appSettingsSchema>;
