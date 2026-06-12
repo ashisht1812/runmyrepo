@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 282" role="img" aria-label="runmyrepo terminal demo: paste github.com/cruip/open-react-template — cloning, detecting Next.js + TypeScript + Prisma, checking prerequisites, installing dependencies, configuring .env — app running at http://localhost:3000.">
+  <defs>
+    <style>
+      .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, 'Courier New', monospace; font-size: 14.5px; }
+      .line { opacity: 0; animation: fadeUp 0.45s ease-out forwards; }
+      .l1 { animation-delay: 0.2s; }
+      .l2 { animation-delay: 1.0s; }
+      .l3 { animation-delay: 1.8s; }
+      .l4 { animation-delay: 2.4s; }
+      .l5 { animation-delay: 3.2s; }
+      .l6 { animation-delay: 4.2s; }
+      .l7 { animation-delay: 5.4s; }
+      .cursor { animation: blink 1.1s step-end infinite; }
+      @keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    </style>
+  </defs>
+
+  <!-- window -->
+  <rect x="0.5" y="0.5" width="679" height="281" rx="12" fill="#0e0e16" stroke="#ffffff" stroke-opacity="0.12"/>
+
+  <!-- title bar -->
+  <line x1="0" y1="40" x2="680" y2="40" stroke="#ffffff" stroke-opacity="0.12"/>
+  <circle cx="24" cy="20" r="6" fill="#d94040"/>
+  <circle cx="44" cy="20" r="6" fill="#e3b32f"/>
+  <circle cx="64" cy="20" r="6" fill="#22c55e"/>
+  <text x="84" y="24.5" class="mono" font-size="12" fill="#828e9e">runmyrepo</text>
+
+  <!-- lines -->
+  <g class="mono">
+    <text x="24" y="72"  class="line l1" fill="#e8edf4">$ Paste: github.com/cruip/open-react-template</text>
+    <text x="24" y="99"  class="line l2" fill="#828e9e">&#160;&#160;Cloning repository...</text>
+    <text x="24" y="126" class="line l3" fill="#828e9e">&#160;&#160;Detected: Next.js + TypeScript + Prisma</text>
+    <text x="24" y="153" class="line l4" fill="#828e9e">&#160;&#160;&#10003; Checking prerequisites (Node 18 &#10003;)</text>
+    <text x="24" y="180" class="line l5" fill="#828e9e">&#160;&#160;Installing dependencies (pnpm)...</text>
+    <text x="24" y="207" class="line l6" fill="#828e9e">&#160;&#160;Configuring .env...</text>
+    <text x="24" y="238" class="line l7" font-weight="600" fill="#00ff88">&#9989; Running at http://localhost:3000 &#8594; Open in browser</text>
+  </g>
+
+  <!-- cursor -->
+  <g class="line l7">
+    <rect x="24" y="252" width="9" height="17" fill="#e8edf4" class="cursor"/>
+  </g>
+</svg>

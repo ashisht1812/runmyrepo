@@ -1,13 +1,6 @@
 <div align="center">
 
-<code>{ run: "myrepo" }</code>
-
-# Paste a GitHub URL.  
-# Skip the README.
-
-**runmyrepo clones, detects the stack, installs, configures, and launches repositories locally — running in minutes, not afternoons.**
-
-Works with GitHub repos and existing local projects. The setup, launch, logs, and catalog all run on your machine.
+<a href="https://runmyrepo.com"><img src="docs/images/hero.svg" alt="runmyrepo — Paste a GitHub URL. Skip the README. Clones, detects the stack, installs, configures, and launches — running in minutes, not afternoons. Runs locally · No cloud · No data leaves your machine." width="880" /></a>
 
 <i>Built because I was tired of losing afternoons to other people's setup instructions.</i>
 
@@ -36,15 +29,9 @@ Works with GitHub repos and existing local projects. The setup, launch, logs, an
 
 ---
 
-```text
-$ Paste: github.com/cruip/open-react-template
-  Cloning repository...
-  Detected: Next.js + TypeScript + Prisma
-  ✓ Checking prerequisites (Node 18 ✓)
-  Installing dependencies (pnpm)...
-  Configuring .env...
-✅ Running at http://localhost:3000 → Open in browser
-```
+<p align="center">
+  <img src="docs/images/terminal.svg" alt="Terminal demo: paste a GitHub URL — runmyrepo clones, detects Next.js + TypeScript + Prisma, checks prerequisites, installs dependencies, configures .env, and reports the app running at localhost:3000." width="680" />
+</p>
 
 ## Get it
 
