@@ -1,28 +1,30 @@
 <div align="center">
 
-<img src="devlauncher/apps/desktop/src/renderer/src/assets/runmyrepo-logo.png" alt="runmyrepo logo" width="380" />
+<code>{ run: "myrepo" }</code>
 
-# runmyrepo
+# Paste a GitHub URL.  
+# Skip the README.
 
-### Paste a GitHub URL. Skip the README.
+**runmyrepo clones, detects the stack, installs, configures, and launches repositories locally — running in minutes, not afternoons.**
 
-A Windows desktop app that turns repositories into running apps —
-clone, detect the stack, install, configure, launch. **100% local.**
+Works with GitHub repos and existing local projects. The setup, launch, logs, and catalog all run on your machine.
 
 <i>Built because I was tired of losing afternoons to other people's setup instructions.</i>
 
 <p>
-  <a href="https://github.com/ashisht1812/runmyrepo/releases"><img src="https://img.shields.io/badge/⬇%20Download%20for%20Windows-free-2ea44f?style=for-the-badge" alt="Download for Windows" /></a>
+  <a href="https://github.com/ashisht1812/runmyrepo/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-Free-22c55e?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
+  <a href="https://runmyrepo.com"><img src="https://img.shields.io/badge/Website-runmyrepo.com-111827?style=for-the-badge" alt="runmyrepo website" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge" alt="MIT license" /></a>
 </p>
 
 <p>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-5c6bc0?style=flat-square" alt="License MIT" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/platform-Windows_10%2F11-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
   <a href="https://github.com/ashisht1812/runmyrepo/actions/workflows/ci.yml"><img src="https://github.com/ashisht1812/runmyrepo/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-ff69b4?style=flat-square" alt="PRs welcome" /></a>
+  <img src="https://img.shields.io/badge/Runs-locally-22c55e?style=flat-square" alt="Runs locally" />
+  <img src="https://img.shields.io/badge/Setup_blockers_explained-111827?style=flat-square" alt="Setup blockers explained" />
 </p>
 
-[**Get it**](#-get-it) · [**How it works**](#-how-it-works) · [**FAQ**](#-faq) · [**Development**](#-development) · [**Contributing**](#-contributing)
+[Get it](#get-it) · [How it works](#from-url-to-running-app-in-three-steps) · [Features](#built-for-how-developers-actually-work) · [FAQ](#faq) · [Badge](#add-a-runmyrepo-badge-to-your-repo) · [Development](#development)
 
 </div>
 
@@ -34,12 +36,22 @@ clone, detect the stack, install, configure, launch. **100% local.**
 
 ---
 
-## 📦 Get it
+```text
+$ Paste: github.com/cruip/open-react-template
+  Cloning repository...
+  Detected: Next.js + TypeScript + Prisma
+  ✓ Checking prerequisites (Node 18 ✓)
+  Installing dependencies (pnpm)...
+  Configuring .env...
+✅ Running at http://localhost:3000 → Open in browser
+```
 
-| | |
-| :-- | :-- |
-| **Installer** | Download `runmyrepo-Setup-<version>.exe` from [**Releases**](https://github.com/ashisht1812/runmyrepo/releases) · Windows 10/11, 64-bit |
-| **From source** | Node.js 18+ and pnpm 9, then the four commands below |
+## Get it
+
+| Option | Details |
+| :--- | :--- |
+| **Installer** | Download `runmyrepo-Setup-<version>.exe` from [Releases](https://github.com/ashisht1812/runmyrepo/releases/latest). Windows 10/11, 64-bit. |
+| **From source** | Requires Node.js 18+ and pnpm 9. Clone this repo, install dependencies, and run the desktop app. |
 
 ```bash
 git clone https://github.com/ashisht1812/runmyrepo.git
@@ -48,34 +60,128 @@ pnpm install
 pnpm dev
 ```
 
+> **First install?** Windows may show a SmartScreen warning for new apps. Click **More info** → **Run anyway**. runmyrepo is open source and MIT licensed.
+
 ---
 
-## ⚡ How it works
+## From URL to running app in three steps
 
-**Run a GitHub repo** — paste a URL → preview the setup plan (stack, dependencies, env, blockers) → click **Run**.
+| Step | What runmyrepo does |
+| :--- | :--- |
+| **01 · Paste any GitHub URL** | Preview the repo before cloning. See detected stack, likely setup steps, and what the run will do. |
+| **02 · Automatic detection and setup** | Detects framework, package manager, monorepos, environment files, prerequisites, and external service needs. Installs safe dependencies and prepares `.env` where possible. |
+| **03 · One-click launch** | Starts the selected launch profile, tracks the process tree, detects ports, opens the browser when a URL is available, and keeps logs attached to the project. |
 
-**Run your local projects** — add a folder like `E:\Projects` → runmyrepo scans it, detects how each project runs, and keeps a catalog with health, history, and one-click resume.
+No `devcontainer.json`. No `.gitpod.yml`. No nix flakes. Just paste and run.
+
+---
+
+## What happens when you click Run
 
 ```mermaid
 flowchart LR
-  A([🔗 Paste URL]) --> B[Clone] --> C[Detect stack] --> D[Install deps] --> E[Configure env] --> F[Launch] --> G([🌐 Open in browser])
+  A[Clone repo] --> B[Detect stack]
+  B --> C[Install deps]
+  C --> D[Configure env]
+  D --> E[Start server]
+  E --> F[Open browser]
+  F --> G[Catalog for next time]
 ```
 
-You see **live logs** the whole way. If something is missing — a database, an env var, a toolchain — you get a **named blocker with next steps** instead of a silent hang.
-
-> [!TIP]
-> Start with a small app-style repo for a quick win; large monorepos work but take longer. There's no CLI yet — everything happens in the desktop app.
-
-### What it won't do (by design)
-
-> [!IMPORTANT]
-> - **No database servers installed** (Postgres, MySQL, Mongo, Redis) — you get a blocker with guidance instead.
-> - **No OS-level installers run** (Node, Python, JDK, Docker Desktop) — it detects, links, and re-checks after you install.
-> - **No guessing when it isn't safe** — Run stays blocked with a reason. That's intentional.
+Some steps are automatic. Some are intentionally blocked when they need your input, such as missing API keys, unavailable database services, or OS-level toolchains.
 
 ---
 
-## ❓ FAQ
+## Already have projects? We handle those too.
+
+Point runmyrepo at your workspace and it scans existing projects. It groups them by folder, detects frameworks, tracks health, and shows what is ready to run.
+
+| Project catalog | Why it matters |
+| :--- | :--- |
+| **Auto-scan folders** | Finds projects with `package.json`, `requirements.txt`, `Dockerfile`, and other stack signals — no manual registration. |
+| **Grouped and searchable** | Filter by framework, status, folder, or project name. |
+| **Health at a glance** | See ready projects, setup blockers, missing dependencies, and last run state. |
+| **Resume later** | Re-open a project with its launch profile, logs, ports, and previous setup context intact. |
+
+---
+
+## Know what works. Fix what doesn't.
+
+Every project gets a setup and launch health check. runmyrepo automates safe steps and clearly explains what needs your input.
+
+```text
+Ready to run              7   dependencies installed, environment configured
+Needs setup               2   missing API keys or configuration
+Missing dependencies      1   package install required
+
+Example diagnostics:
+⚠ Missing API key: STRIPE_SECRET_KEY
+  → Paste your key to continue
+
+⚠ PostgreSQL not running on :5432
+  → Start the service or switch to SQLite
+
+✓ Dependencies installed
+✓ .env configured (8 set, 2 need input)
+✓ Ready to launch
+```
+
+---
+
+## Works with local code and authenticated repos
+
+runmyrepo scans local projects directly. GitHub repos clone through your local Git setup, so authenticated repos can work when your machine already has access; auth failures are surfaced instead of hidden.
+
+| Privacy promise | Meaning |
+| :--- | :--- |
+| **Local runner** | Projects are cloned, installed, launched, logged, and cataloged on your machine. |
+| **Git auth stays normal** | Private repo access depends on your existing Git/GitHub credentials. |
+| **Explicit blockers** | If a step needs a service, API key, or toolchain, you see the reason before running. |
+
+---
+
+## Built for how developers actually work
+
+| Feature | What you get |
+| :--- | :--- |
+| **Understands repos automatically** | Detects stack, framework, package manager, prerequisites, run commands, ports, and monorepo structure. |
+| **Sets up environment files** | Copies `.env.example`, generates safe local secrets, fills common defaults, and flags real keys that need you. |
+| **Avoids port chaos** | Detects running ports, tracks launched processes, and helps recover from conflicts. |
+| **Clean start and stop** | Stops the full process tree so ports are released and background processes do not linger. |
+| **Catalogs every project** | Searchable inventory organized by folder, framework, health, and last run. |
+| **Explains blockers** | Databases, Docker, API keys, missing runtimes, and failed installs show named next steps. |
+
+---
+
+## Honest limits
+
+runmyrepo is explicit about what it will not automate:
+
+- **No database servers installed for you** — Postgres, MySQL, MongoDB, Redis, and similar services show as blockers with next steps.
+- **No silent OS-level installers** — Node, Python, JDK, Docker Desktop, and other toolchains are detected; you install them, then re-check.
+- **No guessing when it is unsafe** — Ambiguous or risky steps stay blocked with a reason.
+- **No cloud execution** — Local-first is the point; runmyrepo does not become a hosted runner.
+- **Exotic stacks may need manual help** — Launch commands are editable per project.
+
+---
+
+## How it compares
+
+| Feature | **runmyrepo** | Gitpod | Codespaces | `npx` / package scripts | Manual setup |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Runs locally | ✅ | ❌ | ❌ | ✅ | ✅ |
+| Auto-detects stack | Most common stacks | ❌ | ❌ | ❌ | ❌ |
+| Auto-configures `.env` | Common cases | ❌ | ❌ | ❌ | ❌ |
+| No repo-side config | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Works with local folders | ✅ | ❌ | ❌ | Partial | ✅ |
+| Explains setup blockers | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Keeps project catalog | ✅ | ❌ | ❌ | ❌ | ❌ |
+
+Results vary by repository structure and dependencies. The goal is not magic; it is a clear local path from repo to running app.
+
+---
+
+## FAQ
 
 <details>
 <summary><b>Windows says "unrecognized app" when I install. Is that normal?</b></summary>
@@ -121,38 +227,41 @@ Check the blockers panel first — it usually names the missing piece. Still stu
 
 ---
 
-## 🛠 Development
+## Add a runmyrepo badge to your repo
 
-The app lives under [`devlauncher/`](devlauncher/) (legacy folder name; the workspace packages are `@devlauncher/*`):
+Let contributors open your project directly in runmyrepo:
+
+[![Run in runmyrepo](https://runmyrepo.com/badge.svg)](https://runmyrepo.com/run?repo=OWNER/REPO&utm_source=badge&utm_campaign=readme&utm_medium=github)
+
+```md
+[![Run in runmyrepo](https://runmyrepo.com/badge.svg)](https://runmyrepo.com/run?repo=OWNER/REPO&utm_source=badge&utm_campaign=readme&utm_medium=github)
+```
+
+Replace `OWNER/REPO` with your GitHub repo path. When contributors click the badge, runmyrepo opens with your repo pre-loaded.
+
+---
+
+## Development
+
+The app lives under [`devlauncher/`](devlauncher/) because this project started with a legacy folder name. Workspace packages are `@devlauncher/*`.
 
 ```bash
-cd devlauncher
-pnpm install      # also rebuilds better-sqlite3 for Electron
+cd devlauncher    # from the repository root
+pnpm install
 pnpm dev          # run the desktop app
 pnpm build        # production build
 pnpm package      # Windows installer
 ```
 
-```
-devlauncher/
-  apps/desktop/        # Electron app (main · preload · React renderer)
-  packages/shared/     # Models, schemas, shared logic
-  packages/detectors/  # Stack detection system
-  docs/                # Architecture, setup engine, process engine, detectors
-```
-
 | More | Where |
-| :-- | :-- |
-| Workspace deep-dive | [devlauncher/README.md](devlauncher/README.md) |
-| Architecture & engines | [devlauncher/docs/](devlauncher/docs/) |
+| :--- | :--- |
+| Workspace guide (layout, commands, native modules, troubleshooting) | [devlauncher/README.md](devlauncher/README.md) |
+| Architecture & engine docs | [devlauncher/docs/](devlauncher/docs/) |
 | Cutting a release | [docs/RELEASING.md](docs/RELEASING.md) |
-
-> [!NOTE]
-> Optional: set `GITHUB_TOKEN` in a root `.env` (see [.env.example](.env.example)) to avoid GitHub's 60 req/hour unauthenticated API limit during development.
 
 ---
 
-## 🤝 Contributing
+## Contributing
 
 Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Good starting points: **new stack detectors**, **detection edge cases**, **setup reliability**.
 
@@ -162,10 +271,10 @@ If runmyrepo saved you time, a ⭐ helps more people find it.
 
 <div align="center">
 
-Created by **[Ashish Thorat](https://github.com/ashisht1812)** · [LinkedIn](https://www.linkedin.com/in/ashishthorat)
+**runmyrepo** — from repo to running app, with clarity.
 
-[MIT](LICENSE) · personal project, not affiliated with or endorsed by any employer
+Created by [Ashish Thorat](https://github.com/ashisht1812) · [LinkedIn](https://www.linkedin.com/in/ashishthorat) · [MIT](LICENSE)
 
-**runmyrepo** — *from repo to running app, with clarity.*
+Personal project, not affiliated with or endorsed by any employer.
 
 </div>
