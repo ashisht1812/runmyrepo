@@ -14,7 +14,7 @@ Independent personal project: I built this to spend less time fighting installs 
 
 ## Quick start
 
-1. **Run the app** — from source: `cd devlauncher` → `pnpm install` → `pnpm dev` (see **Quick start (development)** below). Installers: check [Releases](https://github.com/ashisht1812/runmyrepo/releases) when available.
+1. **Run the app** — from source: clone this repo, then `cd devlauncher` → `pnpm install` → `pnpm dev` (see **Quick start (development)** below). The desktop app lives under **`devlauncher/`** — a legacy directory name in this repo; it may be renamed in a future release. Installers: check [Releases](https://github.com/ashisht1812/runmyrepo/releases) when available.
 2. **Paste a GitHub URL**
 3. **Click Run** — watch logs, fix anything it flags, open in the browser when it’s ready
 
@@ -172,6 +172,8 @@ If something is missing, we tell you clearly.
 
 ## 🚀 Quick start (development)
 
+From the repository root, enter the app directory (still named **`devlauncher/`** here — legacy name; internal workspace packages remain `@devlauncher/*` until a planned rename):
+
 ```bash
 cd devlauncher
 pnpm install
@@ -186,7 +188,7 @@ Requires:
 * Node.js 18+
 * pnpm 9
 
-Run these from **`devlauncher/`** (not only `apps/desktop/`) so the workspace and `@devlauncher/desktop` **postinstall** (Electron rebuild for `better-sqlite3`) run correctly.
+Run these from **`devlauncher/`** (not only `apps/desktop/`) so the workspace **postinstall** (Electron rebuild for `better-sqlite3`) runs correctly.
 
 ### Releases & website
 
@@ -233,6 +235,8 @@ See `.env.example` for reference.
 ---
 
 ## 🏗 Repo structure
+
+The **runmyrepo** desktop app and its workspace are under **`devlauncher/`** (legacy folder name; may be renamed later). Repository root also holds top-level docs.
 
 ```
 devlauncher/
@@ -302,6 +306,12 @@ If this saved you time, give it a star ⭐
 
 Stop spending hours setting up repos.
 Start running them instantly.
+
+---
+
+## Author
+
+Created by **Ashish Thorat** — [GitHub](https://github.com/ashisht1812) · [LinkedIn](https://www.linkedin.com/in/ashishthorat)
 
 ---
 

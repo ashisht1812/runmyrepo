@@ -49,14 +49,27 @@ service-account.json
 credentials.json
 
 # Large cloned fixtures — re-created by tests or CI (see tests/e2e-real/runner.mts)
-tests/e2e-real/repos/
-tests/e2e-real/results.md
+# (** prefix: these live under devlauncher/, and patterns with an inner slash
+# are otherwise anchored to this file's directory)
+**/tests/e2e-real/repos/
+**/tests/e2e-real/results.md
+**/tests/e2e-real/auto-test-results.json
+**/tests/e2e-real/auto-test-results.md
+**/tests/e2e-real/screen-to-gif-auto-test.json
 
 # Other test workspaces
-tests/e2e/.e2e-work/
-tests/validation/.repos/
-tests/validation/.userdata/
-tests/performance/.perf-work/
+**/tests/e2e/.e2e-work/
+**/tests/validation/.repos/
+**/tests/validation/.userdata/
+**/tests/performance/.perf-work/
+
+# Generated validation run output (manifests like repos-matrix.json stay tracked)
+**/tests/validation/agent-setup-*.json
+**/tests/validation/results.md
+**/tests/validation/results-filtered.md
+*.marker.txt
+*.log.err
+_foreground-tee.txt
 
 # Local SQLite / app data from tests or dev
 *.db

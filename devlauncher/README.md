@@ -1,188 +1,214 @@
+<div align="center">
+
 # runmyrepo
 
-**runmyrepo is an intelligent local runtime that turns any repo into a running app automatically** — clone, infer stack, plan setup, install what’s safe, launch, and remember it in one catalog. It’s also where you **resume** work: recent projects, health, and logs without digging through folders.
+### Intelligent local runtime for developers
+
+**Clone or scan → detect the stack → plan setup → install safely → launch → remember.**
+
+One desktop app that turns repositories into runnable projects—and keeps them in a catalog you can resume without hunting folders.
+
+<p>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/license-MIT-5c6bc0?style=flat-square" alt="License MIT" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/Electron-desktop-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron" />
+  <img src="https://img.shields.io/badge/Node.js-18%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node 18+" />
+  <img src="https://img.shields.io/badge/React-UI-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React UI" />
+</p>
+
+[**Quick start**](#-quick-start) · [**Why this isn’t “just a script”**](#-why-this-isnt-just-a-script) · [**Docs**](#-documentation) · [**Honest limits**](#-honest-limits)
+
+</div>
+
+---
+
+## At a glance
+
+| | |
+| :--- | :--- |
+| **Paste URL → run** | Preview the repo, pick a folder, clone, walk the setup pipeline, launch with sensible defaults. |
+| **Scan & catalog** | Add workspace roots (not bare drives); live watcher; recents, health, and logs in one place. |
+| **Setup intelligence** | Lockfiles, monorepos (Nx, Turborepo, …), README hints, prerequisites, and **blockers** before a wasted run. |
+
+Most products split “clone,” “env setup,” and “launcher.” runmyrepo **unifies** them so the happy path stays in one window.
+
+---
+
+## runmyrepo vs. a manual workflow
+
+| | **Manual** | **runmyrepo** |
+| :--- | :--- | :--- |
+| **Discovery** | Read README, guess package manager, find the right folder | Detect stack + structure from manifests and repo layout |
+| **Dependencies** | Remember which install command; fight peer-deps on the wrong PM | Planned install steps; Bun / npm / pnpm / Yarn where detected |
+| **Services** | Surprise failures when Postgres/Redis aren’t up | Surfaces **blockers** and guidance instead of silent hangs |
+| **Next session** | Re-open terminals, re-find ports | **Resume**: catalog, last run, health, logs |
+
+---
+
+## The flow
 
 ```mermaid
-flowchart TD
-  A[GitHub URL or local folder] --> B[Clone or scan]
-  B --> C[Detect stack + structure]
-  C --> D[Analyze setup]
-  D --> E[Deps · env · prerequisites · blockers]
-  E --> F[Install + configure]
-  F --> G[Run + detect port]
-  G --> H[Track + resume later]
+flowchart LR
+  A[GitHub URL or scan root] --> B[Clone or index]
+  B --> C[Detect stack]
+  C --> D[Setup plan]
+  D --> E[Deps · env · prerequisites]
+  E --> F[Install & configure]
+  F --> G[Run · port · logs]
+  G --> H[Catalog & resume]
 ```
 
 **Paste URL → Clone → Detect → Setup → Run → Track** — that’s the spine; everything else supports it.
 
 ---
 
-## Three capabilities (one app)
+## Why this isn’t “just a script”
 
-| | |
-|--|--|
-| **Instant runner** | Paste a URL → clone → setup → run (the viral path). |
-| **Dev launcher** | Scan roots, live catalog, resume, insights — retention. |
-| **Setup intelligence** | Detection + planning + safe automation — the moat. |
+- **Structured understanding** — Not every folder is “generic Node”: monorepo roots, weak roots, and tool-specific layouts matter.
+- **What’s missing, early** — Toolchains, installs, `.env` gaps, and blockers **before** you hit Run.
+- **README informs, files decide** — README enriches intent; `package.json` and lockfiles stay authoritative.
+- **Pluggable detectors** — Node, Python, Go, Rust, .NET, and more — commands and ports adapt by project type.
 
-Most teams would ship these as three tools; runmyrepo unifies them. The README stays short; **deep docs** live under [`docs/`](docs/).
-
-**Reliability & diagnostics:** See [`docs/AUTORUN_RELIABILITY.md`](docs/AUTORUN_RELIABILITY.md) for the pipeline, failure taxonomy, and how to read **`auto-test-results.md` / `auto-test-results.json`** (pass rate by category, taxonomy counts, optional baseline compare).
+Deeper behavior: [**AUTORUN reliability & diagnostics**](docs/AUTORUN_RELIABILITY.md) (pipeline, failure taxonomy, `auto-test-results`).
 
 ---
 
-## Why it’s not “just a script”
+## Honest limits
 
-- **We understand repo structure** — Manifests, lockfiles, monorepo tools (Nx, Turborepo), and weak roots; we don’t treat every folder as generic.
-- **We detect what’s missing** — Toolchains, installs, `.env` gaps, and **blockers** before you waste a run.
-- **We don’t blindly run commands** — README **enriches** intent (e.g. library + tests vs dev server); `package.json` and lockfiles stay authoritative.
-- **We adapt by project type** — Pluggable detectors (Node, Python, Go, …) pick commands and ports; not one-size-fits-all.
+runmyrepo is explicit about what it **will not** automate:
 
----
+- **No database servers** — Postgres, MySQL, Mongo, Redis, etc. If localhost services are required, you’ll see a **blocker** and next steps; install services and **re-scan**.
+- **No silent OS installers** — Node, Python, JDK, Docker Desktop: **detect**, link, **Re-check** after you install.
+- **Docker** — Not required for every `npm install`; Compose may still be flagged when the repo truly expects it.
+- **Auth & paths** — Private repos, bad URLs, or cloud-synced clone paths can fail; the UI explains instead of hanging.
+- **Exotic stacks** — May classify as playbook/docs or need `.devlauncher.json` / manual steps.
 
-## Failure honesty (read this first)
-
-runmyrepo is upfront about what it **will not** do:
-
-- **We don’t install databases** (Postgres, MySQL, Mongo, Redis, …) or run them as services. If your app needs them on localhost, we surface a **blocker** and links — you install and **re-scan**.
-- **We don’t run OS installers** for Node, Python, JDK, Docker Desktop, etc. We **detect**, link, and let you **Re-check**.
-- **Docker** is not required for `npm install`. Compose may still be flagged when the project truly expects Docker or services you don’t have.
-- **Private repos / bad URLs / synced folders** — Auth, network, and cloning into OneDrive-style paths can fail; the UI explains rather than hanging silently.
-- **Exotic or undocumented stacks** — Detection may fall back to `docs_playbook` or need your `.devlauncher.json` / manual fixes.
-
-If something can’t be automated safely, we **block Run** and say why. That’s intentional.
+If something can’t be done safely, **Run stays blocked** with a reason. That’s intentional.
 
 ---
 
 ## Quick start
 
-From the repo root:
+From the **devlauncher** repo root:
 
 ```bash
 pnpm install
-pnpm dev          # run the desktop app (Electron)
-pnpm build        # build for production
+pnpm dev          # desktop app (Electron)
+pnpm build        # production build
 pnpm preview      # run the built app
-pnpm package      # build + Windows installer (release/runmyrepo Setup x.x.x.exe)
+pnpm package      # Windows installer (see below)
 ```
 
-Packaging runs the `apps/desktop` workspace via `scripts/run-desktop.js`. From **`apps/desktop`** you can also run `pnpm package` or `pnpm package:dir` (unpacked app under `release/win-unpacked/`, faster for testing). From the repo root without `cd`, unpacked build: `node scripts/run-desktop.js package:dir`.
-
-Requires **Node.js 18+** and **pnpm 9**.
+- **Requires:** Node.js **18+**, **pnpm 9**
+- **Packaging:** `pnpm package` builds `apps/desktop` via `scripts/run-desktop.js` → `apps/desktop/release/runmyrepo Setup x.x.x.exe`  
+  Unpacked (faster to test): from `apps/desktop`, `pnpm package:dir` → `release/win-unpacked/`, or from repo root: `node scripts/run-desktop.js package:dir`
 
 ---
 
-## Key features (short)
+## What’s inside the app
 
-- **Paste GitHub URL → Run** — Preview, choose folder, clone, setup pipeline, then launch.
-- **Scan roots** — Add folders (not bare drives); depth 1–10; live file-watcher sync.
-- **Resume** — Recent, pinned, “changed since last opened”, health, logs, Open in editor (VS Code / Cursor).
-- **Ports** — Detect from output + probes; resolve conflicts (kill tree on Windows / next port).
-- **Cache** — SQLite-backed plans and checks; fast second launch.
+| Area | What you get |
+| :--- | :--- |
+| **Clone flow** | GitHub preview, destination picker, full setup or clone-only |
+| **Dashboard** | Running instances, needs attention, insights |
+| **Project** | Launch profiles, setup panel, logs, port conflict handling, open in editor / folder / terminal |
+| **Settings** | Scan roots, cache, tooling paths where relevant |
+| **Persistence** | SQLite-backed plans and checks; fast return visits |
 
-**Full UI and catalog behavior** → [docs/architecture.md](docs/architecture.md).
+Full UI and data flow → [**docs/architecture.md**](docs/architecture.md).
 
 ---
 
 ## Documentation
 
 | Doc | Contents |
-|-----|----------|
-| [docs/architecture.md](docs/architecture.md) | System map, three-in-one product, data flow, detailed UI reference |
+| :--- | :--- |
+| [docs/architecture.md](docs/architecture.md) | System map, catalog, UI behavior |
 | [docs/setup-engine.md](docs/setup-engine.md) | Setup tiers, automation vs blockers |
-| [docs/process-engine.md](docs/process-engine.md) | Launch, ports, processes, shutdown |
-| [docs/detector-overview.md](docs/detector-overview.md) | Short intro to stack detection |
-| [docs/DETECTORS.md](docs/DETECTORS.md) | Full detection spec (canonical) |
+| [docs/process-engine.md](docs/process-engine.md) | Launch, ports, processes |
+| [docs/detector-overview.md](docs/detector-overview.md) | Detection overview |
+| [docs/DETECTORS.md](docs/DETECTORS.md) | Full detector spec |
 
 ---
 
-## Product vision
+## Product vision (short)
 
-- **Paste URL → Run** — Primary path: preview, checklist, clone → install → configure → run; Advanced: preview-only / clone-only.
-- **Resume first** — Hero, recents, “changed since last opened” so you pick up where you left off.
-- **State at a glance** — Header/sidebar running state; dashboard sections for active, needs attention, insights.
-
----
-
-## Performance and scale
-
-- **Persistent cache** — Version checks, setup plans, README summaries, health — cached in SQLite. Clear in Settings → Preferences → Cache.
-- **Background setup** — Throttled analysis after scan; many projects defer until open.
-- **File watcher** — Starts a few seconds after window create so the UI paints first.
+- **Primary path:** Paste URL → preview → checklist → clone → install → configure → run; advanced: preview-only / clone-only.
+- **Retention:** Recents, “changed since last opened,” health—pick up where you left off.
+- **Clarity:** Running state in header/sidebar; dashboard sections for active work and attention items.
 
 ---
 
-## Process and ports (Windows)
+## Performance & reliability
 
-- **Stop / Restart** — Stopping kills the **entire process tree** (`taskkill /T /F`) so ports free; short wait before restart.
-- **Quit** — Running project processes are stopped on app exit.
-
----
-
-## Packaging and distribution
-
-- **Windows installer** — From `apps/desktop`: `pnpm package` → `release/runmyrepo Setup x.x.x.exe` (NSIS, x64).
-- **Unpacked** — `pnpm package:dir` → `release/win-unpacked/`.
-- **Icon** — Optional `resources/icon.ico` in `apps/desktop`.
-- **First run** — Empty DB: clone hero + prompt to add a scan root.
+- **Cache** — Version checks, setup plans, README summaries, health — stored locally. Clear from **Settings → Preferences → Cache**.
+- **Background work** — Throttled setup analysis after large scans; many projects analyze when opened.
+- **Windows processes** — Stop kills the **process tree** so ports free; app exit stops running project processes.
 
 ---
 
 ## Tech stack
 
-- **OS:** Windows 10/11  
-- **Shell:** Electron  
-- **Runtime:** Node.js  
-- **Frontend:** React + TypeScript + Tailwind CSS  
-- **Build:** Electron-Vite  
-- **Database:** SQLite (better-sqlite3)  
-- **File watching:** chokidar  
-- **Validation:** Zod  
+| Layer | Choice |
+| :--- | :--- |
+| **OS** | Windows 10/11 |
+| **Shell** | Electron |
+| **UI** | React · TypeScript · Tailwind CSS |
+| **Build** | Electron-Vite |
+| **Data** | SQLite (better-sqlite3) |
+| **Watch** | chokidar |
+| **Validation** | Zod |
 
 ---
 
-## Repo structure
+## Repo layout
 
 ```
 devlauncher/
-  apps/desktop/           — Electron main + preload + React renderer; setup, launch, scan, detectors
-  packages/shared/        — Models, schemas, shared utils
-  packages/detectors/     — Pluggable detectors + Node README cross-check
-  docs/                   — architecture, setup-engine, process-engine, detector-overview, DETECTORS.md
-  examples/               — Example .devlauncher.json
+  apps/desktop/        # Electron main · preload · React renderer
+  packages/shared/     # Models, schemas, shared logic
+  packages/detectors/    # Stack detectors + README cross-check
+  docs/                  # Architecture, setup, process, detectors
+  examples/              # Sample .devlauncher.json
 ```
 
 ---
 
-## Configuration
+## Configuration (high level)
 
-- **Scan roots** — Folder paths (e.g. `E:\Projects`), not bare drives. Depth 1–10 (default 3).
-- **Launch** — `.devlauncher.json` or detector defaults (e.g. `npm run dev`, Nx/Turbo, `uvicorn`, …).
-- **Setup** — Inferred from files and `.env.example`; blockers when external services are required.
+| Topic | Notes |
+| :--- | :--- |
+| **Scan roots** | Concrete folders (e.g. `E:\Projects`), not bare system drives; depth 1–10 (default 3). |
+| **Launch** | `.devlauncher.json` or detector defaults (`npm run dev`, Nx/Turbo, `uvicorn`, …). |
+| **Setup** | Inferred from files and `.env.example`; blockers when external services are mandatory. |
 
 ---
 
-## Node modules and pnpm workspace
+## pnpm workspace & native modules
 
-This repo uses a **pnpm workspace**. You will see `node_modules` at **`devlauncher/node_modules`** (hoisted) and **`devlauncher/apps/desktop/node_modules`** (so scripts with `cwd` in `apps/desktop` resolve). Both are normal; do not delete the nested one expecting a single root-only layout.
+This repo is a **pnpm workspace**. You may see `node_modules` at `devlauncher/node_modules` and `devlauncher/apps/desktop/node_modules` — both are expected.
 
-### Native modules (better-sqlite3) and Electron
-
-`better-sqlite3` is rebuilt for Electron’s ABI via **postinstall** in `apps/desktop`:
-
-```bash
-electron-rebuild -f -w better-sqlite3
-```
-
-If rebuild fails (**EPERM**, etc.): close runmyrepo/IDE, run `pnpm install` from repo root, or `pnpm run postinstall` from `apps/desktop`.
+`better-sqlite3` is rebuilt for Electron via **postinstall** in `apps/desktop` (`electron-rebuild -f -w better-sqlite3`). If rebuild fails (e.g. **EPERM**), close the app/IDE and run `pnpm install` from the repo root, or `pnpm run postinstall` from `apps/desktop`.
 
 ---
 
 ## Troubleshooting
 
-- **Project "missing"** — Folder moved/deleted; fix path or remove scan root.
-- **Run disabled — "Resolve blockers"** — Install the required service (e.g. DB), then **Re-scan project**.
-- **Slow scan** — Use a folder as root, not `E:\`; narrow depth or exclusions for huge monorepos.
-- **Port keeps incrementing after Stop** — Use a build with full process-tree kill; clear stray `node.exe` if needed.
-- **Clone stuck on "Resolving deltas"** — Large repos; prefer a **local** destination, not synced cloud folders.
-- **Too many projects listed** — Point scan roots at workspaces you care about, or use Settings exclusions.
+| Symptom | What to try |
+| :--- | :--- |
+| Project “missing” | Folder moved or deleted — fix path or adjust scan roots. |
+| Run disabled — resolve blockers | Install the required service (e.g. DB), then **Re-scan**. |
+| Slow scan | Use a project folder as root, not an entire drive; reduce depth for huge trees. |
+| Port keeps changing after Stop | Ensure full tree kill; clear stray `node.exe` if needed. |
+| Clone stuck on “Resolving deltas” | Large repo — use a **local** disk path, avoid heavy cloud-sync folders. |
+| Too many projects | Narrow scan roots or use exclusions in Settings. |
+
+---
+
+<div align="center">
+
+**runmyrepo** — *from repo to running app, with clarity.*
+
+Created by [Ashish Thorat](https://github.com/ashisht1812) · [LinkedIn](https://www.linkedin.com/in/ashishthorat) · MIT License
+
+</div>

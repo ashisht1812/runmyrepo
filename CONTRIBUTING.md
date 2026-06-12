@@ -13,6 +13,8 @@ Thanks for your interest in contributing!
 
 ## Development setup
 
+The runnable app is in **`devlauncher/`** (legacy directory name in this repo; see the main README). From the repository root:
+
 ```bash
 cd devlauncher
 pnpm install

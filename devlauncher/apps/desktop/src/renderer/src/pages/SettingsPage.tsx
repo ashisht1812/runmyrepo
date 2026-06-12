@@ -16,6 +16,12 @@ const BUILTIN_EXCLUSIONS = [
 const CONFIRM_CLEAR_CATALOG = 'CLEAR CATALOG';
 const CONFIRM_RESET_ALL = 'RESET ALL';
 
+const REPO_URL = 'https://github.com/ashisht1812/runmyrepo';
+const AUTHOR_NAME = 'Ashish Thorat';
+const AUTHOR_GITHUB_URL = 'https://github.com/ashisht1812';
+// The LinkedIn link is hidden if this is empty.
+const AUTHOR_LINKEDIN_URL = 'https://www.linkedin.com/in/ashishthorat';
+
 type SettingsTab = 'scan-roots' | 'preferences' | 'exclusions' | 'advanced' | 'about';
 type DestructiveStep = null | 'intro' | 'confirm';
 type ScanState = 'idle' | 'scanning' | 'complete' | 'cancelled';
@@ -49,6 +55,10 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
   const [resetAllRunning, setResetAllRunning] = useState(false);
   const [pendingBareDrivePath, setPendingBareDrivePath] = useState<string | null>(null);
   const [cacheStats, setCacheStats] = useState<{ total: number; byType: Record<string, number> } | null>(null);
+  const [cargoProbe, setCargoProbe] = useState<{
+    cargoExe: string | null;
+    source: string;
+  } | null>(null);
   const [cacheClearing, setCacheClearing] = useState(false);
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -78,6 +88,13 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
       setLoading(false);
     })();
   }, [loadSettings, loadRoots, loadCacheStats]);
+
+  useEffect(() => {
+    if (!settings) return;
+    void window.devlauncher.app.resolveCargoExe().then((r) =>
+      setCargoProbe({ cargoExe: r.cargoExe, source: r.source }),
+    );
+  }, [settings?.rustCargoBinDir]);
 
   useEffect(() => {
     if (!scanState || scanState !== 'scanning') return;
@@ -535,86 +552,166 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
               Adjust how runmyrepo behaves when launching and managing projects.
             </p>
             <div className="mt-3 divide-y divide-[rgb(var(--color-border))]/50 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3">
-                <div>
+              <div className="flex items-center gap-4 px-4 py-3">
+                <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Open in system browser</p>
                   <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">Open web projects in your default browser after launch</p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.openInSystemBrowser}
-                  onClick={() => saveSetting('openInSystemBrowser', !settings.openInSystemBrowser)}
-                  className={`relative h-[18px] w-9 shrink-0 rounded-full transition-colors ${settings.openInSystemBrowser ? 'bg-[rgb(var(--color-accent))]' : 'bg-white/10'}`}
-                >
-                  <span className={`absolute top-1 left-1 h-4 w-4 rounded-full bg-white shadow transition-transform ${settings.openInSystemBrowser ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
+                <div className="flex w-9 shrink-0 items-center justify-end self-center">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.openInSystemBrowser}
+                    onClick={() => saveSetting('openInSystemBrowser', !settings.openInSystemBrowser)}
+                    className={`relative box-border m-0 inline-flex h-[18px] w-9 shrink-0 cursor-pointer rounded-full border-0 p-0 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--color-accent))] ${settings.openInSystemBrowser ? 'bg-[rgb(var(--color-accent))]' : 'bg-white/10'}`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`pointer-events-none absolute top-1/2 left-1 h-4 w-4 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.12)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${settings.openInSystemBrowser ? 'translate-x-3' : 'translate-x-0'}`}
+                    />
+                  </button>
+                </div>
               </div>
-              <div className={`flex items-center justify-between px-4 py-3 ${!settings.openInSystemBrowser ? 'opacity-50' : ''}`}>
-                <div>
+              <div className={`flex items-center gap-4 px-4 py-3 ${!settings.openInSystemBrowser ? 'opacity-50' : ''}`}>
+                <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Auto-open URL on launch</p>
                   <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">
                     {!settings.openInSystemBrowser ? "Requires 'Open in system browser' to be enabled" : 'Automatically open localhost when the port is detected'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.autoOpenUrlOnLaunch}
-                  disabled={!settings.openInSystemBrowser}
-                  onClick={() => saveSetting('autoOpenUrlOnLaunch', !settings.autoOpenUrlOnLaunch)}
-                  className={`relative h-[18px] w-9 shrink-0 rounded-full transition-colors ${settings.autoOpenUrlOnLaunch ? 'bg-[rgb(var(--color-accent))]' : 'bg-white/10'}`}
-                >
-                  <span className={`absolute top-1 left-1 h-4 w-4 rounded-full bg-white shadow transition-transform ${settings.autoOpenUrlOnLaunch ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
+                <div className="flex w-9 shrink-0 items-center justify-end self-center">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.autoOpenUrlOnLaunch}
+                    disabled={!settings.openInSystemBrowser}
+                    onClick={() => saveSetting('autoOpenUrlOnLaunch', !settings.autoOpenUrlOnLaunch)}
+                    className={`relative box-border m-0 inline-flex h-[18px] w-9 shrink-0 cursor-pointer rounded-full border-0 p-0 transition-colors [-webkit-tap-highlight-color:transparent] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[rgb(var(--color-accent))] disabled:cursor-not-allowed ${settings.autoOpenUrlOnLaunch ? 'bg-[rgb(var(--color-accent))]' : 'bg-white/10'}`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`pointer-events-none absolute top-1/2 left-1 h-4 w-4 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_2px_rgb(0_0_0_/_0.12)] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${settings.autoOpenUrlOnLaunch ? 'translate-x-3' : 'translate-x-0'}`}
+                    />
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center justify-between px-4 py-3">
-                <div>
+              <div className="flex items-center gap-4 px-4 py-3">
+                <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Default editor</p>
                   <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">Preferred editor for &apos;Open in editor&apos; action</p>
                 </div>
-                <select
-                  value={settings.defaultEditor ?? 'auto'}
-                  onChange={(e) => saveSetting('defaultEditor', e.target.value as AppSettings['defaultEditor'])}
-                  className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2 text-[12px] text-[rgb(var(--color-text))]"
-                >
-                  <option value="auto">Auto-detect</option>
-                  <option value="vscode">VS Code</option>
-                  <option value="cursor">Cursor</option>
-                </select>
+                <div className="flex shrink-0 items-center self-center">
+                  <select
+                    value={settings.defaultEditor ?? 'auto'}
+                    onChange={(e) => saveSetting('defaultEditor', e.target.value as AppSettings['defaultEditor'])}
+                    className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2 text-[12px] text-[rgb(var(--color-text))]"
+                  >
+                    <option value="auto">Auto-detect</option>
+                    <option value="vscode">VS Code</option>
+                    <option value="cursor">Cursor</option>
+                  </select>
+                </div>
               </div>
-              <div className="flex items-center justify-between px-4 py-3">
-                <div>
+              <div className="flex items-center gap-4 px-4 py-3">
+                <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Theme</p>
                   <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">App appearance</p>
                 </div>
-                <select
-                  value={settings.theme}
-                  onChange={(e) => saveSetting('theme', e.target.value as AppSettings['theme'])}
-                  className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2 text-[12px] text-[rgb(var(--color-text))]"
-                >
-                  <option value="dark">Dark</option>
-                  <option value="light">Light</option>
-                  <option value="system">System</option>
-                </select>
+                <div className="flex shrink-0 items-center self-center">
+                  <select
+                    value={settings.theme}
+                    onChange={(e) => saveSetting('theme', e.target.value as AppSettings['theme'])}
+                    className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2 text-[12px] text-[rgb(var(--color-text))]"
+                  >
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                    <option value="system">System</option>
+                  </select>
+                </div>
               </div>
-              <div className="flex items-center justify-between px-4 py-3">
-                <div>
+              <div className="flex items-center gap-4 px-4 py-3">
+                <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Default scan depth</p>
                   <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">Applied to new scan roots unless overridden</p>
                 </div>
-                <select
-                  value={settings.defaultMaxDepth}
-                  onChange={(e) => saveSetting('defaultMaxDepth', Number(e.target.value))}
-                  className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2 text-[12px] text-[rgb(var(--color-text))]"
-                >
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((d) => (
-                    <option key={d} value={d}>{d}</option>
-                  ))}
-                </select>
+                <div className="flex shrink-0 items-center self-center">
+                  <select
+                    value={settings.defaultMaxDepth}
+                    onChange={(e) => saveSetting('defaultMaxDepth', Number(e.target.value))}
+                    className="rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-3 py-2 text-[12px] text-[rgb(var(--color-text))]"
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div className="flex items-center justify-between px-4 py-3">
-                <div>
+              {(appInfo?.os === 'win32' || (cargoProbe && !cargoProbe.cargoExe)) && (
+                <div className="border-t border-[rgb(var(--color-border))]/50 px-4 py-3">
+                  <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Rust toolchain (Windows)</p>
+                  <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                    If npm install fails with &quot;cargo&quot; not recognized, set the folder that contains <code className="text-[10px]">cargo.exe</code> (e.g. <code className="text-[10px]">%USERPROFILE%\.cargo\bin</code>).
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={settings.rustCargoBinDir ?? ''}
+                      onChange={(e) => setSettings({ ...settings, rustCargoBinDir: e.target.value || null })}
+                      onBlur={async () => {
+                        await saveSetting('rustCargoBinDir', settings.rustCargoBinDir ?? null);
+                      }}
+                      placeholder="Path to folder with cargo.exe, or full path to cargo.exe"
+                      className="min-w-[200px] flex-1 rounded border border-[rgb(var(--color-border))] bg-[rgb(var(--color-bg))] px-2 py-1.5 font-mono text-[11px] text-[rgb(var(--color-text))]"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!settings) return;
+                        const result = await window.devlauncher.dialog.showOpenDirectory();
+                        if (result.cancelled) return;
+                        const next = { ...settings, rustCargoBinDir: result.path };
+                        setSettings(next);
+                        const saved = await window.devlauncher.settings.save(next);
+                        if (saved && typeof saved === 'object' && !('error' in saved && (saved as { error?: string }).error)) {
+                          setSettings(saved as AppSettings);
+                          showToast('Saved');
+                        }
+                        void window.devlauncher.app.resolveCargoExe().then((r) =>
+                          setCargoProbe({ cargoExe: r.cargoExe, source: r.source }),
+                        );
+                      }}
+                      className="rounded border border-[rgb(var(--color-border))] px-2.5 py-1.5 text-[11px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+                    >
+                      Browse…
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await saveSetting('rustCargoBinDir', null);
+                        void window.devlauncher.app.resolveCargoExe().then((r) =>
+                          setCargoProbe({ cargoExe: r.cargoExe, source: r.source }),
+                        );
+                      }}
+                      className="rounded border border-[rgb(var(--color-border))] px-2.5 py-1.5 text-[11px] font-medium text-[rgb(var(--color-text-tertiary))] hover:bg-white/5"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {cargoProbe && (
+                    <p className="mt-2 text-[10px] text-[rgb(var(--color-text-secondary))]">
+                      Detected:{' '}
+                      {cargoProbe.cargoExe ? (
+                        <span className="font-mono text-[rgb(var(--color-success))]">{cargoProbe.cargoExe}</span>
+                      ) : (
+                        <span className="text-[rgb(var(--color-warning))]">cargo not found — install Rust or set path above</span>
+                      )}{' '}
+                      <span className="text-[rgb(var(--color-text-tertiary))]">({cargoProbe.source})</span>
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="flex items-center gap-4 px-4 py-3">
+                <div className="min-w-0 flex-1">
                   <p className="text-[12px] font-medium text-[rgb(var(--color-text))]">Cache</p>
                   <p className="mt-0.5 text-[11px] text-[rgb(var(--color-text-tertiary))]">
                     runmyrepo caches version checks and project analysis to speed up startup.
@@ -629,20 +726,22 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  disabled={cacheClearing || (cacheStats?.total ?? 0) === 0}
-                  onClick={async () => {
-                    setCacheClearing(true);
-                    await window.devlauncher.cache.clear();
-                    await loadCacheStats();
-                    setCacheClearing(false);
-                    showToast('Cache cleared');
-                  }}
-                  className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-3 py-2 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {cacheClearing ? 'Clearing…' : 'Clear cache'}
-                </button>
+                <div className="flex shrink-0 items-center self-center">
+                  <button
+                    type="button"
+                    disabled={cacheClearing || (cacheStats?.total ?? 0) === 0}
+                    onClick={async () => {
+                      setCacheClearing(true);
+                      await window.devlauncher.cache.clear();
+                      await loadCacheStats();
+                      setCacheClearing(false);
+                      showToast('Cache cleared');
+                    }}
+                    className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-3 py-2 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {cacheClearing ? 'Clearing…' : 'Clear cache'}
+                  </button>
+                </div>
               </div>
             </div>
           </section>
@@ -915,6 +1014,29 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
                 <div><dt className="inline font-medium text-[rgb(var(--color-text-tertiary))]">Node: </dt><dd className="inline">{appInfo?.node ?? '—'}</dd></div>
               </dl>
               <p className="text-[11px] text-[rgb(var(--color-text-secondary))]">A personal project inventory with launch intelligence</p>
+              <p className="text-[11px] text-[rgb(var(--color-text-secondary))]">
+                Created by{' '}
+                <button
+                  type="button"
+                  onClick={() => window.devlauncher.launch.openUrl(AUTHOR_GITHUB_URL)}
+                  className="font-medium text-[rgb(var(--color-accent))] hover:underline"
+                >
+                  {AUTHOR_NAME}
+                </button>
+                {AUTHOR_LINKEDIN_URL && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      onClick={() => window.devlauncher.launch.openUrl(AUTHOR_LINKEDIN_URL)}
+                      className="font-medium text-[rgb(var(--color-accent))] hover:underline"
+                    >
+                      LinkedIn
+                    </button>
+                  </>
+                )}
+                {' · Open source under the MIT License'}
+              </p>
             </div>
             <div className="mt-3 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-3">
               <p className="text-[11px] font-semibold text-[rgb(var(--color-text-tertiary))] mb-2">Keyboard shortcuts</p>
@@ -931,7 +1053,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
                 onClick={async () => {
                   const r = await window.devlauncher.app.checkUpdates();
                   if (r.latest !== r.current && r.downloadUrl) {
-                    window.open(r.downloadUrl, '_blank');
+                    void window.devlauncher.launch.openUrl(r.downloadUrl);
                   } else {
                     showToast('You’re on the latest version');
                   }
@@ -940,8 +1062,8 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
               >
                 Check for updates
               </button>
-              <a href="https://github.com" target="_blank" rel="noreferrer" className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5">GitHub</a>
-              <a href="https://github.com" target="_blank" rel="noreferrer" className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5">Report a bug</a>
+              <button type="button" onClick={() => window.devlauncher.launch.openUrl(REPO_URL)} className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5">GitHub</button>
+              <button type="button" onClick={() => window.devlauncher.launch.openUrl(`${REPO_URL}/issues`)} className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5">Report a bug</button>
               <button type="button" onClick={() => window.devlauncher.app.openDataFolder()} className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5">Open data folder</button>
             </div>
           </section>

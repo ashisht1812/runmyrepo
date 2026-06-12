@@ -19,7 +19,7 @@ This document tracks backend and UX enhancements. Backend and UX items are desig
 - **Node:** Read `package.json` scripts; rank dev > start > serve; infer port from script args.
 - **Python:** Detect uvicorn/gunicorn in pyproject.toml; look for Procfile; check for manage.py.
 - **.NET:** Parse launchSettings.json.
-- **Store:** Multiple profiles per project; user picks. Target: zero-config correct launch for most projects without `.devlauncher.json`.
+- **Store:** Multiple profiles per project; user picks. Target: zero-config correct launch for most projects without a per-repo override config file (any future filename will likely align with **runmyrepo** branding).
 - **Current:** Node detector already prefers `dev` then `start`; Python and .NET detectors exist. Enhancement is to broaden detection and ranking.
 
 ### 3. Port detection and health checking — Partially done
@@ -76,6 +76,16 @@ This document tracks backend and UX enhancements. Backend and UX items are desig
 ---
 
 ## Implemented in this pass
+
+1. **Agent setup (new)** — detect AI agent assets in a repo (Claude, Codex, Cursor, Copilot, Gemini, opencode): `agent-setup-service` scans for installable skills/configs with kind, install scope, confidence, and risk flags; `agent-environment-service` detects which agent hosts are installed; `agent:detectHosts` / `agent:previewRepo` IPC; `AgentSetupPanel` in the project detail view. Batch-validated by `scripts/validate-agent-setup.mjs` (`pnpm validate:agents:*`).
+2. **Launch-profile healing** — projects with zero saved launch profiles get a one-time re-detect and persist (`heal-launch-profiles.ts`), merging README-derived commands via `readme-launch-merge`.
+3. **Launch/setup hardening** — runtime-mode inference (`infer-launch-runtime-mode`), setup-launch guard, README run-command parsing, and log root-cause hints (`log-root-cause`) — each with unit tests; per-repo shim for Cal.com's hard-coded api-proxy port.
+4. **Windows toolchain helpers** — Python `uv` resolution on win32 (`resolve-uv-win32`), Rust `cargo` path setting (`rustCargoBinDir`) with missing-cargo actions UI, prerequisite instruction panel backed by the shared instructions dictionary.
+5. **UI/UX** — header/layout/dashboard/clone-flow refinements, clone URL heuristics, keyboard shortcut labels, open-settings event, adaptive log polling.
+6. **Validation harness** — expanded parallel runner/worker, 13-ecosystem stress-matrix manifests, e2e matrix/resume PowerShell scripts, harness docs (README, SUPPORTED, LIMITATIONS).
+7. **Open-source launch prep** — window navigation guards (`setWindowOpenHandler` + `will-navigate`), About tab with real repo links and author credit, GitHub Actions CI, SECURITY.md, README/CONTRIBUTING updates, removed unused `electron-updater`, gitignore fixes for test fixtures and run artifacts.
+
+### Earlier passes (shipped)
 
 1. **File watcher** — chokidar on scan roots, debounce, add/remove sync, `inventory:changed` IPC, list and dashboard refresh.
 2. **Content fingerprint + changed since last opened** — contentHashProject, DB columns, recordProjectOpened updates hash, Project.changedSinceLastOpened, Dashboard section + list badge.
