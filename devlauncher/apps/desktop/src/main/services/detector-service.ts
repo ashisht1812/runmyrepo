@@ -88,6 +88,7 @@ function buildSignature(folderPath: string): FileSignature {
   let hasPnpmLock = false;
   let hasYarnLock = false;
   let hasPackageLock = false;
+  let hasBunLock = false;
   let hasPyprojectToml = false;
   let hasRequirementsTxt = false;
   let hasPipfile = false;
@@ -118,6 +119,7 @@ function buildSignature(folderPath: string): FileSignature {
       } else if (e === "pnpm-lock.yaml") hasPnpmLock = true;
       else if (e === "yarn.lock") hasYarnLock = true;
       else if (e === "package-lock.json") hasPackageLock = true;
+      else if (e === "bun.lock" || e === "bun.lockb") hasBunLock = true;
       else if (e === "pyproject.toml") {
         hasPyprojectToml = true;
         keyFiles.push(e);
@@ -181,6 +183,7 @@ function buildSignature(folderPath: string): FileSignature {
       hasPnpmLock: false,
       hasYarnLock: false,
       hasPackageLock: false,
+      hasBunLock: false,
       hasPyprojectToml: false,
       hasRequirementsTxt: false,
       hasPipfile: false,
@@ -214,6 +217,7 @@ function buildSignature(folderPath: string): FileSignature {
     hasPnpmLock,
     hasYarnLock,
     hasPackageLock,
+    hasBunLock,
     hasPyprojectToml,
     hasRequirementsTxt,
     hasPipfile,

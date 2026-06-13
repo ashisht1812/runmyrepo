@@ -705,6 +705,30 @@ function getFallbackPortsForFramework(frameworkKey: string | null): number[] {
   return orderedUnknown;
 }
 
+/**
+ * bun installs to `~/.bun/bin` (Windows: `%USERPROFILE%\.bun\bin`) and adds it
+ * to the *user* PATH — but a packaged Electron app spawns children with the PATH
+ * snapshot it inherited at launch, which often predates that entry. Result:
+ * `bun run dev` (or any script that shells out to `bun`) fails with
+ * "'bun' is not recognized". Mirror the cargo/uv resolvers: return bun's bin dir
+ * so the launch path can prepend it.
+ */
+function bunBinDirIfPresent(): string | null {
+  const home = process.env.USERPROFILE || process.env.HOME;
+  if (!home) return null;
+  const binDir = path.join(home, ".bun", "bin");
+  const exe = path.join(binDir, process.platform === "win32" ? "bun.exe" : "bun");
+  return fs.existsSync(exe) ? binDir : null;
+}
+
+/** A bun project is one with a bun lockfile committed at its root. */
+function isBunProject(cwd: string): boolean {
+  return (
+    fs.existsSync(path.join(cwd, "bun.lock")) ||
+    fs.existsSync(path.join(cwd, "bun.lockb"))
+  );
+}
+
 /** Windows spawn uses ComSpec from env — never trust .env/profile overrides; resolve cmd.exe from SystemRoot. */
 function ensureWindowsSpawnEnv(env: NodeJS.ProcessEnv): void {
   if (process.platform !== "win32") return;
@@ -1164,6 +1188,22 @@ export const processService = {
       ) {
         env.PATH = nodeBinDir + path.delimiter + (env.PATH || "");
       }
+      // bun projects: ensure bun's bin dir is on PATH so `bun run dev` — and any
+      // npm/pnpm script that internally shells out to `bun` — resolves it.
+      if (isBunProject(cwd)) {
+        const bunBin = bunBinDirIfPresent();
+        if (
+          bunBin &&
+          !(env.PATH ?? "").toLowerCase().includes(bunBin.toLowerCase())
+        ) {
+          env.PATH = bunBin + path.delimiter + (env.PATH || "");
+        }
+        // Belt-and-suspenders for bun installed outside ~/.bun (scoop, npm -g):
+        // pull in the persisted user login PATH, same as the python launch path.
+        const aug = augmentPathWithWinLoginPath(env.PATH ?? env.Path ?? "");
+        env.PATH = aug;
+        if (env.Path != null) env.Path = aug;
+      }
       if (!projectDeclaresOwnPackageManager(cwd)) {
         env.COREPACK_ENABLE_PROJECT_SPEC = "0";
       }
@@ -1188,7 +1228,7 @@ export const processService = {
             "Docker is required for this launch profile, but `docker compose` is not available.",
         };
       }
-      const isPackageManager = ["npm", "pnpm", "yarn"].includes(cmdName);
+      const isPackageManager = ["npm", "pnpm", "yarn", "bun"].includes(cmdName);
       if (cmdName === "pnpm") {
         args = ensurePnpmIgnoresParentWorkspace(args, cwd);
       }

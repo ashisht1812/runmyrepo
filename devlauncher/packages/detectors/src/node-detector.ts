@@ -168,6 +168,9 @@ function defaultPortForFramework(framework: string | null | undefined): number {
 }
 
 function packageManagerFromLockfile(signature: FileSignature): string {
+  // bun first: bun projects use workspace:* and `bun run --filter`, which
+  // npm/pnpm cannot resolve. A bun.lock means the repo expects bun.
+  if (signature.hasBunLock) return "bun";
   if (signature.hasPnpmLock) return "pnpm";
   if (signature.hasYarnLock) return "yarn";
   return "npm";
@@ -304,13 +307,19 @@ function buildDefaultLaunchProfiles(
   if (scripts.dev) {
     const cmd = scripts.dev.split(/\s+/)[0];
     const isPackageManager =
-      cmd === "npx" || cmd === "pnpm" || cmd === "yarn" || cmd === "npm";
+      cmd === "npx" ||
+      cmd === "pnpm" ||
+      cmd === "yarn" ||
+      cmd === "npm" ||
+      cmd === "bun";
     const command = isPackageManager
-      ? scripts.dev.includes("pnpm")
-        ? "pnpm"
-        : scripts.dev.includes("yarn")
-          ? "yarn"
-          : "npm"
+      ? cmd === "bun" || signature.hasBunLock
+        ? "bun"
+        : scripts.dev.includes("pnpm")
+          ? "pnpm"
+          : scripts.dev.includes("yarn")
+            ? "yarn"
+            : "npm"
       : pm;
     const args =
       isPackageManager || cmd === "vite" || cmd === "next"

@@ -7,6 +7,8 @@ export interface FileSignature {
   hasPnpmLock: boolean;
   hasYarnLock: boolean;
   hasPackageLock: boolean;
+  /** bun.lock (text, Bun 1.2+) or bun.lockb (binary) */
+  hasBunLock: boolean;
   hasPyprojectToml: boolean;
   hasRequirementsTxt: boolean;
   hasPipfile: boolean;

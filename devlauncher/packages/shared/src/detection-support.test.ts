@@ -19,6 +19,7 @@ function buildSignature(overrides: Partial<FileSignature> = {}): FileSignature {
     hasPnpmLock: false,
     hasYarnLock: false,
     hasPackageLock: false,
+    hasBunLock: false,
     hasPyprojectToml: false,
     hasRequirementsTxt: false,
     hasPipfile: false,
