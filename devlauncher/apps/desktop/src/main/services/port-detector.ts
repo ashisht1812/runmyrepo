@@ -73,9 +73,22 @@ export const DEFAULT_PORTS: Record<string, number[]> = {
 
 export type PortDetectionMethod = 'stdout_parse' | 'framework_default' | 'port_scan';
 
+/**
+ * Strip ANSI escape codes. Dev servers (notably Vite) color their output and
+ * bold the port number, so the raw line is `http://localhost:\x1b[1m5190\x1b[22m/`
+ * — an escape sequence sits between the colon and the digits, which defeats the
+ * port regexes. Strip before matching or we miss the real port and fall back to
+ * the expected default (e.g. :3000), opening whatever else is on that port.
+ */
+function stripAnsi(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
+}
+
 export function extractPort(text: string): number | null {
+  const clean = stripAnsi(text);
   for (const rx of PORT_PATTERNS) {
-    const m = text.match(rx);
+    const m = clean.match(rx);
     if (!m?.[1]) continue;
     const p = parseInt(m[1], 10);
     if (p > 0 && p < 65536) return p;
