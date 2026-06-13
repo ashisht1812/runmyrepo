@@ -142,6 +142,39 @@ export function mergeProbeConfig(
   return merged;
 }
 
+/**
+ * Loopback hosts to probe, in order. Dev servers vary in which family they bind:
+ * Vite (and other Node servers) often bind IPv6 `::1` only, so a `127.0.0.1`
+ * probe gets ECONNREFUSED even though the app is up on `localhost`/`[::1]`.
+ * Trying both families avoids a false "no server responded" timeout. ECONNREFUSED
+ * is instant, so the unused family adds negligible latency.
+ */
+const PROBE_HOSTS = ["127.0.0.1", "[::1]"] as const;
+
+/** Fetch a port across both loopback families; returns the first response, or null if all refused/timed out. */
+async function fetchProbe(
+  port: number,
+  probePath: string,
+  timeoutMs: number,
+): Promise<Response | null> {
+  for (const host of PROBE_HOSTS) {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`http://${host}:${port}${probePath}`, {
+        signal: controller.signal,
+        redirect: "manual",
+      });
+      clearTimeout(t);
+      return res;
+    } catch {
+      clearTimeout(t);
+      // try the next address family
+    }
+  }
+  return null;
+}
+
 export async function progressiveProbe(
   config: LaunchProbeConfig,
   child: ChildProcess,
@@ -170,43 +203,33 @@ export async function progressiveProbe(
     if (child.exitCode != null) return { success: false, attempts };
     attempts++;
 
-    try {
-      const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), config.httpTimeout);
-      const res = await fetch(
-        `http://127.0.0.1:${config.port}${config.probePath}`,
-        {
-          signal: controller.signal,
-          redirect: "manual",
-        },
-      );
-      clearTimeout(t);
-
-      if (config.acceptableStatuses.includes(res.status)) {
+    const res = await fetchProbe(
+      config.port,
+      config.probePath,
+      config.httpTimeout,
+    );
+    if (res == null) {
+      // No response on either family yet — expected while booting.
+      consecutive5xx = 0;
+    } else if (config.acceptableStatuses.includes(res.status)) {
+      return {
+        success: true,
+        statusCode: res.status,
+        respondedAt: Date.now() - startTime,
+        attempts,
+      };
+    } else if (res.status >= 500 && res.status < 600) {
+      last5xx = res.status;
+      consecutive5xx++;
+      if (consecutive5xx >= 2) {
         return {
-          success: true,
-          statusCode: res.status,
-          respondedAt: Date.now() - startTime,
+          success: false,
           attempts,
+          statusCode: last5xx,
+          persistent5xx: true,
         };
       }
-      if (res.status >= 500 && res.status < 600) {
-        last5xx = res.status;
-        consecutive5xx++;
-        if (consecutive5xx >= 2) {
-          return {
-            success: false,
-            attempts,
-            statusCode: last5xx,
-            persistent5xx: true,
-          };
-        }
-      } else {
-        consecutive5xx = 0;
-      }
-    } catch (e: unknown) {
-      // Expected while booting: ECONNREFUSED, timeouts
-      void e;
+    } else {
       consecutive5xx = 0;
     }
   }
@@ -246,29 +269,20 @@ export async function progressiveProbePorts(
     // Try all candidate ports at this probe time.
     for (const port of ports) {
       attempts++;
-      try {
-        const controller = new AbortController();
-        const t = setTimeout(() => controller.abort(), httpTimeoutMs);
-        const res = await fetch(`http://127.0.0.1:${port}${config.probePath}`, {
-          signal: controller.signal,
-          redirect: "manual",
-        });
-        clearTimeout(t);
-        if (config.acceptableStatuses.includes(res.status)) {
-          return {
-            success: true,
-            port,
-            statusCode: res.status,
-            respondedAt: Date.now() - startTime,
-            attempts,
-          };
-        }
-        if (res.status >= 500 && res.status < 600) {
-          saw5xxPort = port;
-          last5xxStatus = res.status;
-        }
-      } catch {
-        // Expected while booting.
+      const res = await fetchProbe(port, config.probePath, httpTimeoutMs);
+      if (res == null) continue; // refused/timed out on both families — still booting
+      if (config.acceptableStatuses.includes(res.status)) {
+        return {
+          success: true,
+          port,
+          statusCode: res.status,
+          respondedAt: Date.now() - startTime,
+          attempts,
+        };
+      }
+      if (res.status >= 500 && res.status < 600) {
+        saw5xxPort = port;
+        last5xxStatus = res.status;
       }
     }
 
