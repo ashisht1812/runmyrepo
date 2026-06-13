@@ -128,6 +128,19 @@
     "sizeHint": "small"
   },
   {
+    "url": "https://github.com/heygen-com/hyperframes",
+    "slug": "hyperframes",
+    "tier": "D-node-web",
+    "expectedFramework": "Vite",
+    "expectedClassification": "monorepo",
+    "shouldLaunch": true,
+    "packageManager": "bun",
+    "needsEnvSetup": false,
+    "notes": "Bun monorepo: bun.lock (text format), workspace:* deps, root 'bun run --filter @hyperframes/studio dev'. Regression for (1) bun on launch PATH, (2) bun.lock detection, (3) monorepo install-readiness false-positive. Studio Vite dev server binds :5190.",
+    "ecosystem": "node",
+    "sizeHint": "large"
+  },
+  {
     "url": "https://github.com/fireship-io/next-firebase-course",
     "slug": "next-firebase-course",
     "tier": "D-node-web",
