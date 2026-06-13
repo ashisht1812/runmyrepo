@@ -49,7 +49,7 @@ import {
   getLaunchBlockedReason,
   inferLaunchRuntimeMode,
 } from "@devlauncher/shared";
-import { Notification, app } from "electron";
+import { BrowserWindow, Notification, app } from "electron";
 import { getMainWindow } from "../window.js";
 import { HOST_APP_RENDERER_DEV_PORT } from "../host-app-ports.js";
 import { logger } from "../infra/logger.js";
@@ -70,6 +70,7 @@ import {
   progressiveProbe,
   progressiveProbePorts,
   detectPlaceholderPage,
+  detectPlaceholderText,
   type LaunchProbeConfig,
 } from "./launch-probe.js";
 import {
@@ -322,13 +323,56 @@ function notifyRunningState(): void {
   }
 }
 
+async function detectRenderedPlaceholderPage(
+  port: number,
+  probePath: string,
+  timeoutMs: number,
+): Promise<string | null> {
+  if (!app.isReady()) return null;
+  let win: BrowserWindow | null = null;
+  const normalizedPath = probePath.startsWith("/") ? probePath : `/${probePath}`;
+  try {
+    win = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 700,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+    await Promise.race([
+      win.loadURL(`http://localhost:${port}${normalizedPath}`),
+      new Promise<never>((_, reject) => {
+        setTimeout(
+          () => reject(new Error("rendered readiness timeout")),
+          timeoutMs,
+        );
+      }),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    if (win.isDestroyed()) return null;
+    const text = await win.webContents.executeJavaScript(
+      "document.body ? document.body.innerText : ''",
+      true,
+    );
+    return typeof text === "string" ? detectPlaceholderText(text) : null;
+  } catch {
+    return null;
+  } finally {
+    if (win && !win.isDestroyed()) {
+      win.destroy();
+    }
+  }
+}
+
 /**
  * After a launch is marked running, check (in the background) whether the served
- * page is a server-rendered dead-end (e.g. "Cannot GET /", a maintenance page).
+ * page is a dead-end (e.g. "Cannot GET /", a maintenance page, a client-rendered
+ * waiting splash).
  * If so, attach a readiness warning so the UI tells the user instead of claiming
- * the app works. Non-blocking: never delays the running state. Client-rendered
- * SPA splashes are not visible to a server fetch, so those go uncaught by design
- * — the banner stays honest about only having verified "server responding".
+ * the app works. Non-blocking: never delays the running state.
  */
 function scheduleReadinessCheck(
   instanceId: string,
@@ -336,6 +380,9 @@ function scheduleReadinessCheck(
   probePath: string,
 ): void {
   void detectPlaceholderPage(port, probePath, 3000)
+    .then((serverReason) =>
+      serverReason ?? detectRenderedPlaceholderPage(port, probePath, 6000),
+    )
     .then((reason) => {
       if (!reason) return;
       const cur = RUNNING.get(instanceId);

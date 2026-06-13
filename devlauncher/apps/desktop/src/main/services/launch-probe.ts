@@ -204,6 +204,13 @@ const PLACEHOLDER_CONTENT_PATTERNS: { rx: RegExp; reason: string }[] = [
   },
 ];
 
+export function detectPlaceholderText(text: string): string | null {
+  for (const { rx, reason } of PLACEHOLDER_CONTENT_PATTERNS) {
+    if (rx.test(text)) return reason;
+  }
+  return null;
+}
+
 /**
  * Fetch the served page once and check for server-rendered dead-end markers.
  * Returns a human-readable reason, or null when the page looks like a real app
@@ -226,10 +233,7 @@ export async function detectPlaceholderPage(
   } catch {
     return null;
   }
-  for (const { rx, reason } of PLACEHOLDER_CONTENT_PATTERNS) {
-    if (rx.test(body)) return reason;
-  }
-  return null;
+  return detectPlaceholderText(body);
 }
 
 export async function progressiveProbe(
