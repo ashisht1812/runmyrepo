@@ -2,6 +2,8 @@
   "name": "@devlauncher/desktop",
   "version": "0.1.0",
   "private": true,
+  "description": "runmyrepo desktop app for running GitHub repos locally",
+  "author": "Ashish Thorat",
   "type": "module",
   "main": "./out/main/main/index.js",
   "scripts": {
@@ -44,6 +46,7 @@
     "appId": "com.runmyrepo.app",
     "productName": "runmyrepo",
     "artifactName": "${productName}-Setup-${version}.${ext}",
+    "icon": "build/icon.ico",
     "directories": {
       "output": "release"
     },

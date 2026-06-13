@@ -23,6 +23,8 @@ if (!gotTheLock) {
   app.quit();
 }
 
+let pendingProtocolUrl: string | null = null;
+
 const handleProtocolUrl = (url: string) => {
   try {
     const parsed = new URL(url);
@@ -35,10 +37,19 @@ const handleProtocolUrl = (url: string) => {
       win.webContents.send('clone:openFromProtocol', { url: repoUrl });
       win.show();
       win.focus();
+      return;
     }
+    pendingProtocolUrl = url;
   } catch (e) {
     logger.warn('Invalid protocol URL', url, e);
   }
+};
+
+const flushPendingProtocolUrl = (): void => {
+  if (!pendingProtocolUrl) return;
+  const url = pendingProtocolUrl;
+  pendingProtocolUrl = null;
+  handleProtocolUrl(url);
 };
 
 if (gotTheLock) {
@@ -90,6 +101,9 @@ void app.whenReady().then(() => {
   registerAgentIpc();
 
   createMainWindow();
+  getMainWindow()?.webContents.once('did-finish-load', () => {
+    setTimeout(flushPendingProtocolUrl, 500);
+  });
   // Defer watcher start so the window renders before chokidar enumerates the directory tree
   setTimeout(() => startWatching(), 5000);
   logger.info('[runmyrepo] Ready');
