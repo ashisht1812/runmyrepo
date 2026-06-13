@@ -69,6 +69,7 @@ import {
   mergeProbeConfig,
   progressiveProbe,
   progressiveProbePorts,
+  detectPlaceholderPage,
   type LaunchProbeConfig,
 } from "./launch-probe.js";
 import {
@@ -319,6 +320,38 @@ function notifyRunningState(): void {
   if (win && !win.isDestroyed()) {
     win.webContents.send("launch:state", list);
   }
+}
+
+/**
+ * After a launch is marked running, check (in the background) whether the served
+ * page is a server-rendered dead-end (e.g. "Cannot GET /", a maintenance page).
+ * If so, attach a readiness warning so the UI tells the user instead of claiming
+ * the app works. Non-blocking: never delays the running state. Client-rendered
+ * SPA splashes are not visible to a server fetch, so those go uncaught by design
+ * — the banner stays honest about only having verified "server responding".
+ */
+function scheduleReadinessCheck(
+  instanceId: string,
+  port: number,
+  probePath: string,
+): void {
+  void detectPlaceholderPage(port, probePath, 3000)
+    .then((reason) => {
+      if (!reason) return;
+      const cur = RUNNING.get(instanceId);
+      if (
+        cur &&
+        cur.status === "running" &&
+        !cur.lastError &&
+        !cur.readinessWarning
+      ) {
+        cur.readinessWarning = reason;
+        notifyRunningState();
+      }
+    })
+    .catch(() => {
+      // best-effort hint; never fail the launch over it
+    });
 }
 
 /** HTTP probe saw repeated 5xx while the process stayed up — stop "starting" spinner without waiting for full probe window. */
@@ -1620,6 +1653,7 @@ export const processService = {
                 inst.detectedPorts = [detectedPort];
                 upsertSession({ projectId, lastPort: detectedPort });
                 notifyRunningState();
+                scheduleReadinessCheck(id, detectedPort, mergedProbe.probePath);
                 return;
               }
               if (probeRes.persistent5xx) {
@@ -1680,6 +1714,7 @@ export const processService = {
               inst.detectedPorts = [detectedPort];
               upsertSession({ projectId, lastPort: detectedPort });
               notifyRunningState();
+              scheduleReadinessCheck(id, detectedPort, mergedProbe.probePath);
               return;
             }
 

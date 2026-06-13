@@ -1024,41 +1024,67 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
             </div>
           )}
 
-          {/* Your app is running — post-run success moment */}
-          {panelState === "running" && mainUrl && (
-            <div
-              className={`rounded-[var(--radius-lg)] border px-4 py-4 ${
-                runningForProject?.lastError
-                  ? "border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10"
-                  : "border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10"
-              }`}
-            >
-              <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
-                {runningForProject?.lastError
-                  ? "Dev server is up — page returned an error"
-                  : "Your app is running 🎉"}
-              </p>
-              {runningForProject?.lastError && (
-                <p className="mt-2 text-[12px] text-[rgb(var(--color-warning))] leading-snug">
-                  {runningForProject.lastError}
-                </p>
-              )}
-              <p className="mt-1 font-mono text-[12px] text-[rgb(var(--color-text-secondary))] break-all">
-                Open: {mainUrl}
-              </p>
-              <button
-                type="button"
-                onClick={handleOpenUrl}
-                className={`mt-3 rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 ${
-                  runningForProject?.lastError
-                    ? "bg-[rgb(var(--color-warning))]"
-                    : "bg-[rgb(var(--color-success))]"
+          {/* Post-run banner — honest about what was verified (server responding),
+              with a warning variant when the page errors or looks like a dead-end. */}
+          {panelState === "running" && mainUrl && (() => {
+            const runningPort = runningForProject?.detectedPorts?.[0];
+            const errorText = runningForProject?.lastError;
+            const readiness = runningForProject?.readinessWarning;
+            const isWarn = Boolean(errorText) || Boolean(readiness);
+            const headline = errorText
+              ? "Dev server is up — page returned an error"
+              : readiness
+                ? "Server started, but the page may not be your app"
+                : runningPort
+                  ? `Server started on :${runningPort} 🎉`
+                  : "Server started 🎉";
+            return (
+              <div
+                className={`rounded-[var(--radius-lg)] border px-4 py-4 ${
+                  isWarn
+                    ? "border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10"
+                    : "border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10"
                 }`}
               >
-                Open in browser
-              </button>
-            </div>
-          )}
+                <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
+                  {headline}
+                </p>
+                {errorText && (
+                  <p className="mt-2 text-[12px] text-[rgb(var(--color-warning))] leading-snug">
+                    {errorText}
+                  </p>
+                )}
+                {!errorText && readiness && (
+                  <p className="mt-2 text-[12px] text-[rgb(var(--color-warning))] leading-snug">
+                    The server is responding, but {readiness}. This repo may be a
+                    CLI/library rather than a web app, or it may need extra setup
+                    (env vars, a database, or another service). Open it to see, or
+                    check Logs.
+                  </p>
+                )}
+                {!isWarn && (
+                  <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))] leading-snug">
+                    runmyrepo launched it and it&apos;s responding. Open it in your
+                    browser to confirm your app loaded.
+                  </p>
+                )}
+                <p className="mt-1 font-mono text-[12px] text-[rgb(var(--color-text-secondary))] break-all">
+                  Open: {mainUrl}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleOpenUrl}
+                  className={`mt-3 rounded-[var(--radius-md)] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 ${
+                    isWarn
+                      ? "bg-[rgb(var(--color-warning))]"
+                      : "bg-[rgb(var(--color-success))]"
+                  }`}
+                >
+                  Open in browser
+                </button>
+              </div>
+            );
+          })()}
           {panelState === "running" && !mainUrl && (
             <div className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 px-4 py-4">
               <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">

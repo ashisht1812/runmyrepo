@@ -175,6 +175,63 @@ async function fetchProbe(
   return null;
 }
 
+/**
+ * High-precision signals that a *server-rendered* response is a dead-end rather
+ * than a working app. Deliberately conservative: each pattern is something a
+ * healthy app would never serve at its root, so false positives are unlikely.
+ *
+ * NOTE: this only sees what the server returns. Client-rendered SPAs (React/Vite)
+ * send an empty `<div id="root">` shell and render their real content — including
+ * any "not ready" splash — in the browser, so those are NOT detectable here. For
+ * that, the success banner stays honest about only verifying "server responding".
+ */
+const PLACEHOLDER_CONTENT_PATTERNS: { rx: RegExp; reason: string }[] = [
+  {
+    rx: /Cannot\s+(GET|POST)\s+\//i,
+    reason: "the server has no route for `/` (Express default response)",
+  },
+  {
+    rx: /\b(site|page|service)\s+is\s+(temporarily\s+)?(down|unavailable)\b/i,
+    reason: "the page reports the service is down or unavailable",
+  },
+  {
+    rx: /\bbe\s+right\s+back\b|under\s+maintenance|maintenance\s+mode/i,
+    reason: "the page is a maintenance placeholder",
+  },
+  {
+    rx: /waiting\s+for\s+(the\s+|a\s+)?(preview|dev|build|backend|api)\s*server/i,
+    reason: "the page is waiting for another server that isn't running",
+  },
+];
+
+/**
+ * Fetch the served page once and check for server-rendered dead-end markers.
+ * Returns a human-readable reason, or null when the page looks like a real app
+ * (or can't be read). Caps the body read so a huge page can't stall the launch.
+ */
+export async function detectPlaceholderPage(
+  port: number,
+  probePath: string,
+  timeoutMs: number,
+): Promise<string | null> {
+  const res = await fetchProbe(port, probePath, timeoutMs);
+  if (res == null) return null;
+  const ct = res.headers.get("content-type") ?? "";
+  if (!/text\/html|text\/plain|application\/json/i.test(ct) && ct !== "") {
+    return null; // binary / non-page response — not a placeholder we can judge
+  }
+  let body: string;
+  try {
+    body = (await res.text()).slice(0, 65536);
+  } catch {
+    return null;
+  }
+  for (const { rx, reason } of PLACEHOLDER_CONTENT_PATTERNS) {
+    if (rx.test(body)) return reason;
+  }
+  return null;
+}
+
 export async function progressiveProbe(
   config: LaunchProbeConfig,
   child: ChildProcess,
