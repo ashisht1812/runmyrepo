@@ -12,6 +12,7 @@
 
 <p>
   <img src="https://img.shields.io/badge/platform-Windows_10%2F11-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/macOS-source%20build%20CI-lightgrey?style=flat-square&logo=apple" alt="macOS source build CI" />
   <a href="https://github.com/ashisht1812/runmyrepo/actions/workflows/ci.yml"><img src="https://github.com/ashisht1812/runmyrepo/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Runs-locally-22c55e?style=flat-square" alt="Runs locally" />
   <img src="https://img.shields.io/badge/Setup_blockers_explained-111827?style=flat-square" alt="Setup blockers explained" />
@@ -39,6 +40,7 @@
 | :--- | :--- |
 | **Installer** | Download `runmyrepo-Setup-<version>.exe` from [Releases](https://github.com/ashisht1812/runmyrepo/releases/latest). Windows 10/11, 64-bit. |
 | **From source** | Requires Node.js 18+ and pnpm 9. Clone this repo, install dependencies, and run the desktop app. |
+| **macOS** | Source build and shared test coverage are in CI. A signed/notarized Mac installer is planned for v0.2; see [Mac support scope](devlauncher/docs/MAC_SUPPORT.md). |
 
 ```bash
 git clone https://github.com/ashisht1812/runmyrepo.git
@@ -183,7 +185,7 @@ Yes — if git on your machine is already authenticated (e.g. Git Credential Man
 <summary><b>macOS or Linux?</b></summary>
 <br/>
 
-Windows-only today. If you want another platform, say so in the issues — demand decides the order.
+Windows is the launch platform. macOS support is being built as v0.2: the repo now has macOS CI for source build/tests and a Mac packaging entry point, but there is no signed/notarized Mac installer yet. Details: [Mac support scope](devlauncher/docs/MAC_SUPPORT.md). Linux is not scheduled yet.
 </details>
 
 <details>
@@ -231,6 +233,7 @@ pnpm install
 pnpm dev          # run the desktop app
 pnpm build        # production build
 pnpm package      # Windows installer
+pnpm --filter @devlauncher/desktop package:mac  # macOS package target, requires macOS
 ```
 
 | More | Where |

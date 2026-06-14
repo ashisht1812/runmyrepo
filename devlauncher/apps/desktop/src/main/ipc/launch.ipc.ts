@@ -1,5 +1,5 @@
 import { ipcMain, shell } from 'electron';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { processService } from '../services/process-service.js';
 import { resumeProject } from '../services/resume-service.js';
 import { getLastSession, getLastSessions, getProjectIdsWithErrorSession } from '../services/session-service.js';
@@ -50,6 +50,10 @@ export function registerLaunchIpc(): void {
         // No shell interpolation: pass path as separate argument to avoid injection
         spawn('cmd', ['/K', 'cd', '/d', folderPath], { detached: true, stdio: 'ignore' });
       });
+    } else if (process.platform === 'darwin') {
+      execFile('open', ['-a', 'Terminal', folderPath], (err) => {
+        if (err) void shell.openPath(folderPath);
+      });
     } else {
       void shell.openPath(folderPath);
     }
@@ -71,6 +75,14 @@ export function registerLaunchIpc(): void {
 
     for (const [cmd, args] of editors) {
       if (await trySpawn(cmd, args)) return { openedInEditor: true };
+    }
+    if (process.platform === 'darwin') {
+      for (const appName of ['Visual Studio Code', 'Cursor']) {
+        const opened = await new Promise<boolean>((resolve) => {
+          execFile('open', ['-a', appName, folderPath], (err) => resolve(!err));
+        });
+        if (opened) return { openedInEditor: true };
+      }
     }
     void shell.openPath(folderPath);
     return { openedInEditor: false };

@@ -20,6 +20,7 @@ pnpm dev          # run the desktop app
 | Node.js | 18+ |
 | pnpm | 9+ |
 | Windows | 10/11 for packaged desktop builds |
+| macOS | Source build/test CI only today; signed installer and Finder-launched app validation are planned for v0.2 |
 
 ### Useful commands
 
@@ -29,6 +30,7 @@ pnpm dev          # run the desktop app
 | `pnpm build` | Production build |
 | `pnpm preview` | Run the built app |
 | `pnpm package` | Build the Windows installer (see [docs/RELEASING.md](../docs/RELEASING.md)) |
+| `pnpm --filter @devlauncher/desktop package:mac` | Build macOS dmg/zip target on macOS (signing, notarization, and Finder-launched PATH validation still required for release) |
 | `pnpm lint` | ESLint over source files (`scripts/lint.mjs` prunes fixtures and generated output) |
 
 ---
@@ -66,6 +68,7 @@ devlauncher/
 | [docs/detector-overview.md](docs/detector-overview.md) | Detection overview |
 | [docs/DETECTORS.md](docs/DETECTORS.md) | Full detector spec |
 | [docs/AUTORUN_RELIABILITY.md](docs/AUTORUN_RELIABILITY.md) | Pipeline, diagnostics, failure taxonomy |
+| [docs/MAC_SUPPORT.md](docs/MAC_SUPPORT.md) | macOS support scope, platform adapters, signing plan |
 
 ---
 
@@ -84,6 +87,7 @@ This repo is a pnpm workspace. You may see `node_modules` at the workspace root 
 | **Scan roots** | Concrete folders (e.g. `E:\Projects`), not bare system drives; depth 1–10 (default 3). |
 | **Launch** | Detector defaults (`npm run dev`, Nx/Turbo, `uvicorn`, …); commands editable per project in the app. |
 | **Setup** | Inferred from files and `.env.example`; blockers when external services are mandatory. |
+| **macOS status** | Shared source build/test CI is enabled; release support still requires signed/notarized packaging and Finder-launched PATH validation. See [docs/MAC_SUPPORT.md](docs/MAC_SUPPORT.md). |
 
 ---
 
