@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Setup_blockers_explained-111827?style=flat-square" alt="Setup blockers explained" />
 </p>
 
-[Get it](#get-it) · [How it works](#from-url-to-running-app-in-three-steps) · [Features](#built-for-how-developers-actually-work) · [FAQ](#faq) · [Badge](#add-a-runmyrepo-badge-to-your-repo) · [Development](#development)
+[Get it](#get-it) · [How it works](#from-url-to-running-app-in-three-steps) · [Features](#built-for-how-developers-actually-work) · [Stacks](#supported-stacks) · [FAQ](#faq) · [Badge](#add-a-runmyrepo-badge-to-your-repo) · [Development](#development)
 
 </div>
 
@@ -118,8 +118,30 @@ runmyrepo scans local projects directly. GitHub repos clone through your local G
 | **Sets up environment files** | Copies `.env.example`, generates safe local secrets, fills common defaults, and flags real keys that need you. |
 | **Avoids port chaos** | Detects running ports, tracks launched processes, and helps recover from conflicts. |
 | **Clean start and stop** | Stops the full process tree so ports are released and background processes do not linger. |
+| **Honest launch status** | Confirms the server is actually responding before declaring success — and warns when the page looks like a placeholder, or the repo is a CLI/framework rather than a web app, instead of a false "it's running." |
 | **Catalogs every project** | Searchable inventory organized by folder, framework, health, and last run. |
 | **Explains blockers** | Databases, Docker, API keys, missing runtimes, and failed installs show named next steps. |
+
+---
+
+## Supported stacks
+
+Detection is manifest-driven — runmyrepo reads lockfiles, `package.json`, `pyproject.toml`, `*.csproj`, `go.mod`, and more to pick the right install and run commands. **Ten ecosystems today:**
+
+| Stack | Package managers & tooling | Example frameworks |
+| :--- | :--- | :--- |
+| **Node.js** | npm · pnpm · yarn · bun · Nx · Turborepo | Next.js · Vite · Astro · Remix · Nuxt · SvelteKit · Express · NestJS · Electron |
+| **Python** | pip · Poetry · uv · Pipenv | FastAPI · Flask · Django · Streamlit · Gradio |
+| **Go** | go modules | Gin · Fiber · Echo · Chi |
+| **Rust** | Cargo | Axum · Actix · Rocket · CLIs |
+| **Java / Kotlin** | Maven · Gradle | Spring · Quarkus · Micronaut · Ktor |
+| **.NET** | dotnet | ASP.NET · WPF · WinForms |
+| **Ruby** | Bundler | Rails · Sinatra · Hanami |
+| **PHP** | Composer | Laravel · Symfony · Slim |
+| **Flutter / Dart** | pub | apps · samples · gallery |
+| **Docker** | Compose | multi-service apps |
+
+Stacks are added through [pluggable detectors](devlauncher/docs/DETECTORS.md) — new ones are a contribution, not a core rewrite.
 
 ---
 
