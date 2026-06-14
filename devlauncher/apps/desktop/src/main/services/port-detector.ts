@@ -81,7 +81,6 @@ export type PortDetectionMethod = 'stdout_parse' | 'framework_default' | 'port_s
  * the expected default (e.g. :3000), opening whatever else is on that port.
  */
 function stripAnsi(text: string): string {
-  // eslint-disable-next-line no-control-regex
   return text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "");
 }
 

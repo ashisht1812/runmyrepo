@@ -678,7 +678,6 @@ const INFO_MARKER_PATTERNS: readonly RegExp[] = [
 
 function stripAnsi(text: string): string {
   return text.replace(
-    // eslint-disable-next-line no-control-regex
     /\u001b\[[0-9;]*[A-Za-z]/g,
     "",
   );
