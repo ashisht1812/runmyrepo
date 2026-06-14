@@ -62,6 +62,8 @@ const api = {
   launch: {
     start: (projectId: string, launchProfileId: string) =>
       ipcRenderer.invoke("launch:start", projectId, launchProfileId),
+    startHyperframesSample: (projectId: string) =>
+      ipcRenderer.invoke("launch:startHyperframesSample", projectId),
     resolvePortConflict: (
       projectId: string,
       launchProfileId: string,

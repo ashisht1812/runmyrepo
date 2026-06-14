@@ -108,6 +108,7 @@ export interface DevLauncherApi {
   };
   launch: {
     start: (projectId: string, launchProfileId: string) => Promise<StartResult>;
+    startHyperframesSample: (projectId: string) => Promise<StartResult>;
     resolvePortConflict: (
       projectId: string,
       launchProfileId: string,

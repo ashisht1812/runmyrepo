@@ -13,6 +13,8 @@
     "build": "node node_modules/electron-vite/bin/electron-vite.js build",
     "preview": "node node_modules/electron-vite/bin/electron-vite.js preview",
     "package": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win",
+    "package:win": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win",
+    "package:mac": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --mac",
     "package:dir": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win --dir",
     "auto-test": "node node_modules/electron-vite/bin/electron-vite.js build && electron ./out/main/main/index.js --auto-test"
   },
@@ -46,7 +48,6 @@
     "appId": "com.runmyrepo.app",
     "productName": "runmyrepo",
     "artifactName": "${productName}-Setup-${version}.${ext}",
-    "icon": "build/icon.ico",
     "directories": {
       "output": "release"
     },
@@ -54,6 +55,7 @@
       "out/**/*"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -61,6 +63,13 @@
             "x64"
           ]
         }
+      ]
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
       ]
     },
     "nsis": {

@@ -7,6 +7,7 @@ import {
   spawn,
   exec,
   execFile,
+  execFileSync,
   execSync,
   type ChildProcess,
 } from "node:child_process";
@@ -205,9 +206,28 @@ export type StartResult =
   | { error: string }
   | null;
 
-/** Get PID of process listening on port (Windows: netstat -ano). */
+function parseFirstPid(stdout: string): number | null {
+  const pid = stdout
+    .split(/\r?\n/)
+    .map((line) => parseInt(line.trim(), 10))
+    .find((n) => Number.isFinite(n) && n > 0);
+  return pid ?? null;
+}
+
+/** Get PID of process listening on port. */
 export async function getPidUsingPort(port: number): Promise<number | null> {
-  if (process.platform !== "win32") return null;
+  if (process.platform !== "win32") {
+    try {
+      const { stdout } = await execFileAsync(
+        "lsof",
+        ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
+        { encoding: "utf8", timeout: 3000, windowsHide: true },
+      );
+      return parseFirstPid(stdout);
+    } catch {
+      return null;
+    }
+  }
   try {
     const { stdout } = await execAsync(`netstat -ano | findstr ":${port}"`, {
       windowsHide: true,
@@ -227,7 +247,18 @@ export async function getPidUsingPort(port: number): Promise<number | null> {
 }
 
 function getPidUsingPortSync(port: number): number | null {
-  if (process.platform !== "win32") return null;
+  if (process.platform !== "win32") {
+    try {
+      const stdout = execFileSync(
+        "lsof",
+        ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
+        { encoding: "utf8", timeout: 3000, windowsHide: true },
+      );
+      return parseFirstPid(stdout);
+    } catch {
+      return null;
+    }
+  }
   try {
     const stdout = execSync(`netstat -ano | findstr ":${port}"`, {
       encoding: "utf8",
@@ -304,11 +335,49 @@ function captureProcessCreationTime(instanceId: string, pid: number): void {
   });
 }
 
-/** Kill process by PID (Windows: taskkill /F /PID). */
-export async function killProcess(pid: number): Promise<void> {
-  if (process.platform !== "win32") return;
+async function waitForPidExit(pid: number, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+      await new Promise((r) => setTimeout(r, 150));
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function killUnixProcessTree(pid: number): Promise<void> {
   try {
-    await execAsync(`taskkill /F /PID ${pid}`, { windowsHide: true });
+    process.kill(-pid, "SIGTERM");
+  } catch {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      return;
+    }
+  }
+  if (await waitForPidExit(pid, 3000)) return;
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // already gone or inaccessible
+    }
+  }
+}
+
+/** Kill process by PID. */
+export async function killProcess(pid: number): Promise<void> {
+  try {
+    if (process.platform === "win32") {
+      await execAsync(`taskkill /F /PID ${pid}`, { windowsHide: true });
+    } else {
+      await killUnixProcessTree(pid);
+    }
   } catch (e) {
     logger.warn("killProcess failed", pid, e);
     throw e;
@@ -1560,6 +1629,7 @@ export const processService = {
       const child = spawn(spawnCommand, spawnArgs, {
         cwd,
         env,
+        detached: process.platform !== "win32",
         shell: process.platform === "win32",
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -2086,7 +2156,7 @@ export const processService = {
 
     const pid = child?.pid ?? inst?.pid;
 
-    // Kill the entire process tree on Windows
+    // Kill the entire process tree.
     if (pid && pid > 0 && process.platform === "win32") {
       try {
         // /T = kill entire process tree (cmd + npm + node + vite)
@@ -2098,17 +2168,8 @@ export const processService = {
       } catch {
         // Process may already be dead — that's fine
       }
-    } else if (child) {
-      try {
-        // Unix: kill process group
-        process.kill(-child.pid!, "SIGTERM");
-      } catch {
-        try {
-          child.kill("SIGTERM");
-        } catch {
-          // ignore
-        }
-      }
+    } else if (pid && pid > 0) {
+      await killUnixProcessTree(pid);
     }
 
     PROCESSES.delete(instanceId);
@@ -2133,12 +2194,16 @@ export const processService = {
     if (portsToRelease?.length) {
       for (const p of portsToRelease) {
         const freed = await waitUntilPortFree(p, 8_000);
-        if (!freed && process.platform === "win32" && pid && pid > 0) {
+        if (!freed && pid && pid > 0) {
           try {
-            await execAsync(`taskkill /T /F /PID ${pid}`, {
-              windowsHide: true,
-              timeout: 5000,
-            });
+            if (process.platform === "win32") {
+              await execAsync(`taskkill /T /F /PID ${pid}`, {
+                windowsHide: true,
+                timeout: 5000,
+              });
+            } else {
+              await killUnixProcessTree(pid);
+            }
           } catch {
             /* ignore */
           }

@@ -86,6 +86,8 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     [],
   );
   const [launching, setLaunching] = useState(false);
+  const [startingHyperframesSample, setStartingHyperframesSample] =
+    useState(false);
   const [startedInstanceId, setStartedInstanceId] = useState<string | null>(
     null,
   );
@@ -194,6 +196,18 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   const setupLaunchBlockedReason = setupPlan
     ? getLaunchBlockedReason(setupPlan)
     : null;
+  const readmeWorkflowText = [
+    setupPlan?.readmeInstructions?.runCommand,
+    ...(setupPlan?.readmeInstructions?.runSectionCommands ?? []),
+    ...(setupPlan?.readmeInstructions?.steps ?? []),
+    setupPlan?.readmeInstructions?.rawExcerpt,
+  ]
+    .filter((cmd): cmd is string => Boolean(cmd))
+    .join("\n")
+    .toLowerCase();
+  const showHyperframesSampleWorkflow =
+    /\bhyperframes\s+init\b/.test(readmeWorkflowText) &&
+    /\bhyperframes\s+preview\b/.test(readmeWorkflowText);
 
   const refreshRunning = useCallback(async () => {
     const list = await window.devlauncher.launch.listAll();
@@ -564,6 +578,58 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       }
     } finally {
       setLaunching(false);
+    }
+  };
+
+  const handleStartHyperframesSample = async () => {
+    if (!project || startingHyperframesSample) return;
+    const { response } = await window.devlauncher.dialog.showMessageBox({
+      type: "question",
+      title: "Create HyperFrames sample project?",
+      message: "Create a sample HyperFrames project and launch its preview?",
+      detail:
+        "runmyrepo will create runmyrepo-sample-video inside this cloned repo, add a preview launch profile, then run npx hyperframes preview --no-open.",
+      buttons: ["Create and preview", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response !== 0) return;
+
+    setStartingHyperframesSample(true);
+    setLaunching(true);
+    setStartedInstanceId(null);
+    setPortConflict(null);
+    try {
+      const result = await window.devlauncher.launch.startHyperframesSample(
+        project.id,
+      );
+      const profiles = await window.devlauncher.inventory.launchProfiles(
+        project.id,
+      );
+      setLaunchProfiles(profiles);
+      const sampleProfile = profiles.find(
+        (profile) =>
+          profile.workingDirectory === "runmyrepo-sample-video" &&
+          profile.args.join(" ").includes("hyperframes"),
+      );
+      if (sampleProfile) setSelectedLaunchProfileId(sampleProfile.id);
+      if (result == null) {
+        showLaunchError(
+          "HyperFrames preview did not start. Check the Launch command and try again.",
+        );
+        return;
+      }
+      if ("instanceId" in result) {
+        setStartedInstanceId(result.instanceId);
+        await refreshRunning();
+      } else if ("portConflict" in result) {
+        setPortConflict(result.portConflict);
+      } else if ("error" in result) {
+        showLaunchError(result.error);
+      }
+    } finally {
+      setLaunching(false);
+      setStartingHyperframesSample(false);
     }
   };
 
@@ -1095,6 +1161,31 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                   ? "This launch profile runs as a task, not a browser app."
                   : "This launch profile runs as a local process and does not expose a web URL."}
               </p>
+            </div>
+          )}
+
+          {showHyperframesSampleWorkflow && (
+            <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-accent))]/40 bg-[rgb(var(--color-accent))]/10 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13px] font-semibold text-[rgb(var(--color-text))]">
+                    Run the README preview flow
+                  </p>
+                  <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                    Creates a sample video project and opens its preview.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleStartHyperframesSample}
+                  disabled={startingHyperframesSample || launching}
+                  className="shrink-0 rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                >
+                  {startingHyperframesSample
+                    ? "Creating…"
+                    : "Create and preview"}
+                </button>
+              </div>
             </div>
           )}
 

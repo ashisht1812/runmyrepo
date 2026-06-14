@@ -7,8 +7,13 @@ on:
     branches: [main]
 
 jobs:
-  build:
-    runs-on: windows-latest
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
     defaults:
       run:
         working-directory: devlauncher
@@ -30,5 +35,41 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Shared unit tests
+        run: pnpm --filter @devlauncher/shared test
+
+      - name: Shared typecheck
+        run: pnpm --filter @devlauncher/shared typecheck
+
+      - name: Detectors typecheck
+        run: pnpm --filter @devlauncher/detectors typecheck
+
+      - name: Validation regressions
+        run: pnpm --dir tests/validation run test:regressions
+
       - name: Build desktop app
         run: pnpm build
+
+  package-windows:
+    name: Package Windows installer
+    runs-on: windows-latest
+    needs: verify
+    defaults:
+      run:
+        working-directory: devlauncher
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: devlauncher/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Package Windows app
+        run: pnpm --filter @devlauncher/desktop package
