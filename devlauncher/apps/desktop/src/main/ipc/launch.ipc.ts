@@ -3,10 +3,15 @@ import { spawn, execFile } from 'node:child_process';
 import { processService } from '../services/process-service.js';
 import { resumeProject } from '../services/resume-service.js';
 import { getLastSession, getLastSessions, getProjectIdsWithErrorSession } from '../services/session-service.js';
+import { startHyperframesSampleWorkflow } from '../services/hyperframes-workflow-service.js';
 
 export function registerLaunchIpc(): void {
   ipcMain.handle('launch:start', async (_event, projectId: string, launchProfileId: string) => {
     return processService.start(projectId, launchProfileId, {});
+  });
+
+  ipcMain.handle('launch:startHyperframesSample', async (_event, projectId: string) => {
+    return startHyperframesSampleWorkflow(projectId);
   });
 
   ipcMain.handle(
