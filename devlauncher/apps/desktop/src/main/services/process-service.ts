@@ -18,22 +18,14 @@ import path from "node:path";
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
 
-/** Returns true once `port` can be bound on 127.0.0.1 (or timeout). */
+/** Returns true once `port` is free on the host stack (same semantics as `isPortInUse`). */
 async function waitUntilPortFree(
   port: number,
   timeoutMs: number,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const busy = await new Promise<boolean>((resolve) => {
-      const s = net.createServer();
-      s.once("error", () => resolve(true));
-      s.once("listening", () => {
-        s.close(() => resolve(false));
-      });
-      s.listen(port, "127.0.0.1");
-    });
-    if (!busy) return true;
+    if (!(await isPortInUse(port))) return true;
     await new Promise((r) => setTimeout(r, 250));
   }
   return false;
@@ -54,6 +46,10 @@ import { BrowserWindow, Notification, app } from "electron";
 import { getMainWindow } from "../window.js";
 import { HOST_APP_RENDERER_DEV_PORT } from "../host-app-ports.js";
 import { logger } from "../infra/logger.js";
+import {
+  killChildProcessTree,
+  killUnixProcessTree,
+} from "../infra/process-tree-kill.js";
 import {
   rewriteWin32UvIfNeeded,
   rewriteWin32UvModuleSpawnArgs,
@@ -187,7 +183,7 @@ function parseValidationMatrixHttpPort(): number | null {
 export async function findAvailablePort(
   reserved: Set<number>,
   extraSkip: Set<number> = new Set(),
-): Promise<number> {
+): Promise<number | null> {
   const skip = (p: number) =>
     reserved.has(p) ||
     extraSkip.has(p) ||
@@ -197,7 +193,7 @@ export async function findAvailablePort(
     if (skip(p)) continue;
     if (!(await isPortInUse(p))) return p;
   }
-  return MIN_ASSIGNABLE_PORT;
+  return null;
 }
 
 export type StartResult =
@@ -333,41 +329,6 @@ function captureProcessCreationTime(instanceId: string, pid: number): void {
     PROCESS_CREATION_TIMES.set(pid, creationTime);
     savePids();
   });
-}
-
-async function waitForPidExit(pid: number, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0);
-      await new Promise((r) => setTimeout(r, 150));
-    } catch {
-      return true;
-    }
-  }
-  return false;
-}
-
-async function killUnixProcessTree(pid: number): Promise<void> {
-  try {
-    process.kill(-pid, "SIGTERM");
-  } catch {
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {
-      return;
-    }
-  }
-  if (await waitForPidExit(pid, 3000)) return;
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    try {
-      process.kill(pid, "SIGKILL");
-    } catch {
-      // already gone or inaccessible
-    }
-  }
 }
 
 /** Kill process by PID. */
@@ -639,7 +600,25 @@ export function cleanOrphans(): void {
             timeout: 5000,
           });
         } else {
-          process.kill(pid, "SIGTERM");
+          const ownsRecordedPort = Boolean(
+            port && getPidUsingPortSync(port) === pid,
+          );
+          if (!ownsRecordedPort) {
+            logger.warn(
+              "Skipping stale orphan PID; process no longer owns recorded port",
+              { pid, port },
+            );
+            continue;
+          }
+          try {
+            process.kill(-pid, "SIGTERM");
+          } catch {
+            try {
+              process.kill(pid, "SIGTERM");
+            } catch {
+              /* already dead or inaccessible */
+            }
+          }
         }
         logger.info("Killed orphan process", pid);
       } catch {
@@ -1232,6 +1211,14 @@ export const processService = {
         break;
       }
     }
+    const activeForProject = [...RUNNING.values()].find(
+      (i) =>
+        i.projectId === projectId &&
+        (i.status === "starting" || i.status === "running"),
+    );
+    if (activeForProject) {
+      return { instanceId: activeForProject.id };
+    }
     const launchRuntimeMode = inferLaunchRuntimeMode(project.type, profile);
     const reservedPorts = getAssignedPorts();
     const avoid = new Set(
@@ -1261,6 +1248,13 @@ export const processService = {
           avoid.add(3003);
           avoid.add(3004);
           calcomApiProxyPort = await findAvailablePort(reservedPorts, avoid);
+          if (calcomApiProxyPort == null) {
+            return {
+              error: enrichGenericUnknownError(
+                "No free TCP port available for the API proxy listener.",
+              ),
+            };
+          }
           reservedPorts.add(calcomApiProxyPort);
           avoid.add(calcomApiProxyPort);
         }
@@ -1294,6 +1288,13 @@ export const processService = {
           }
         } else {
           port = await findAvailablePort(reservedPorts, avoid);
+        }
+        if (port == null) {
+          return {
+            error: enrichGenericUnknownError(
+              "No free TCP port available in range 3000-64999.",
+            ),
+          };
         }
       }
       const effectiveHttpPort =
@@ -1615,6 +1616,16 @@ export const processService = {
         (env.PATH ?? env.Path ?? "").slice(0, 400),
       );
       ensureWindowsSpawnEnv(env);
+      if (
+        launchRuntimeMode === "http" &&
+        effectiveHttpPort != null &&
+        options.portConflictResolution !== "next_port"
+      ) {
+        const occupant = await getPidUsingPort(effectiveHttpPort);
+        if (occupant != null) {
+          return { portConflict: { port: effectiveHttpPort, pid: occupant } };
+        }
+      }
       // Dev servers must not inherit Electron/validation NODE_OPTIONS (e.g. `--import` tsx loader);
       // that breaks Remix/Vite subprocess module resolution (ERR tsx register).
       if (
@@ -1668,7 +1679,7 @@ export const processService = {
           });
           notifyRunningState();
           try {
-            child.kill("SIGTERM");
+            killChildProcessTree(child);
           } catch {
             // ignore
           }
@@ -1701,7 +1712,7 @@ export const processService = {
           });
           notifyRunningState();
           try {
-            child.kill("SIGTERM");
+            killChildProcessTree(child);
           } catch {
             // ignore
           }
@@ -1715,12 +1726,20 @@ export const processService = {
           DEFAULT_PROBE_CONFIG,
         );
         const useStrictAssignedPortOnly = calcomApiProxyPort != null;
+        const profileExpectedPorts = (profile.expectedPorts ?? []).filter(
+          (p) =>
+            p >= MIN_ASSIGNABLE_PORT &&
+            p <= MAX_ASSIGNABLE_PORT &&
+            p !== effectiveHttpPort,
+        );
         const candidatePorts = [
           effectiveHttpPort,
+          ...profileExpectedPorts,
           ...(useStrictAssignedPortOnly
             ? []
             : getFallbackPortsForFramework(frameworkKey).filter(
-                (p) => p !== effectiveHttpPort,
+                (p) =>
+                  p !== effectiveHttpPort && !profileExpectedPorts.includes(p),
               )),
         ];
 
@@ -1855,7 +1874,7 @@ export const processService = {
             const instFinal = RUNNING.get(id);
             if (instFinal && instFinal.status === "starting") {
               try {
-                child.kill("SIGTERM");
+                killChildProcessTree(child);
               } catch {
                 // ignore
               }
@@ -2132,7 +2151,24 @@ export const processService = {
     resolution: "kill" | "nextPort",
     portConflict: { port: number; pid: number | null },
   ): Promise<StartResult> {
+    if (
+      !Number.isInteger(portConflict.port) ||
+      portConflict.port < MIN_ASSIGNABLE_PORT ||
+      portConflict.port > MAX_ASSIGNABLE_PORT
+    ) {
+      return { error: "Invalid port in conflict resolution." };
+    }
     if (resolution === "kill" && portConflict.pid != null) {
+      if (!Number.isInteger(portConflict.pid) || portConflict.pid <= 0) {
+        return { error: "Invalid process id in conflict resolution." };
+      }
+      const currentPid = await getPidUsingPort(portConflict.port);
+      if (currentPid !== portConflict.pid) {
+        return {
+          error:
+            "That port conflict changed. Try Run again or pick the next port.",
+        };
+      }
       await killProcess(portConflict.pid);
       await new Promise((r) => setTimeout(r, 500));
       return processService.start(projectId, launchProfileId, {

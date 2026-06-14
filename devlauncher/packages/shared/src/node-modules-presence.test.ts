@@ -29,9 +29,17 @@ describe("rootOrWorkspaceNodeModulesPresent", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("returns true for apps/<pkg>/node_modules with content", () => {
+  it("returns false when root lockfile exists but root node_modules is empty", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rwnm-"));
+    fs.writeFileSync(path.join(dir, "pnpm-lock.yaml"), "lockfileVersion: 9\n");
     mkdirp(path.join(dir, "apps", "web", "node_modules", "react"));
+    expect(rootOrWorkspaceNodeModulesPresent(dir)).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("returns true for Yarn PnP via .pnp.cjs without node_modules", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rwnm-"));
+    fs.writeFileSync(path.join(dir, ".pnp.cjs"), "module.exports = {};\n");
     expect(rootOrWorkspaceNodeModulesPresent(dir)).toBe(true);
     fs.rmSync(dir, { recursive: true, force: true });
   });

@@ -10,6 +10,7 @@ import os from "node:os";
 import { getProject } from "./inventory-service.js";
 import { getMainWindow } from "../window.js";
 import { logger } from "../infra/logger.js";
+import { killChildProcessTree } from "../infra/process-tree-kill.js";
 import { rewriteWin32UvInstallCommandLine } from "../infra/resolve-uv-win32.js";
 import {
   explainDotnetRestoreFailure,
@@ -2602,16 +2603,8 @@ export function cancelSetupStep(projectId: string, stepId: string): void {
   const key = `${projectId}:${stepId}`;
   const entry = activeStepProcesses.get(key);
   if (!entry?.child?.pid) return;
-  const pid = entry.child.pid;
   try {
-    if (process.platform === "win32") {
-      execSync(`taskkill /T /F /PID ${pid}`, {
-        windowsHide: true,
-        timeout: 5000,
-      });
-    } else {
-      entry.child.kill("SIGTERM");
-    }
+    killChildProcessTree(entry.child);
   } catch (e) {
     logger.warn("cancelSetupStep: kill failed", key, e);
   }

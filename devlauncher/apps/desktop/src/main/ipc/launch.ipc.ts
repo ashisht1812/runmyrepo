@@ -5,12 +5,38 @@ import { resumeProject } from '../services/resume-service.js';
 import { getLastSession, getLastSessions, getProjectIdsWithErrorSession } from '../services/session-service.js';
 import { startHyperframesSampleWorkflow } from '../services/hyperframes-workflow-service.js';
 
+const MIN_ASSIGNABLE_PORT = 3000;
+const MAX_ASSIGNABLE_PORT = 64999;
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isValidLaunchPort(port: unknown): port is number {
+  return (
+    typeof port === 'number' &&
+    Number.isInteger(port) &&
+    port >= MIN_ASSIGNABLE_PORT &&
+    port <= MAX_ASSIGNABLE_PORT
+  );
+}
+
+function isValidPid(pid: unknown): pid is number {
+  return typeof pid === 'number' && Number.isInteger(pid) && pid > 0;
+}
+
 export function registerLaunchIpc(): void {
   ipcMain.handle('launch:start', async (_event, projectId: string, launchProfileId: string) => {
+    if (!isNonEmptyString(projectId) || !isNonEmptyString(launchProfileId)) {
+      return { error: 'Invalid launch request.' };
+    }
     return processService.start(projectId, launchProfileId, {});
   });
 
   ipcMain.handle('launch:startHyperframesSample', async (_event, projectId: string) => {
+    if (!isNonEmptyString(projectId)) {
+      return { error: 'Invalid project id.' };
+    }
     return startHyperframesSampleWorkflow(projectId);
   });
 
@@ -23,11 +49,22 @@ export function registerLaunchIpc(): void {
       resolution: 'kill' | 'nextPort',
       portConflict: { port: number; pid: number | null }
     ) => {
+      if (
+        !isNonEmptyString(projectId) ||
+        !isNonEmptyString(launchProfileId) ||
+        (resolution !== 'kill' && resolution !== 'nextPort') ||
+        !portConflict ||
+        !isValidLaunchPort(portConflict.port) ||
+        (portConflict.pid != null && !isValidPid(portConflict.pid))
+      ) {
+        return { error: 'Invalid port conflict resolution request.' };
+      }
       return processService.startWithResolution(projectId, launchProfileId, resolution, portConflict);
     }
   );
 
   ipcMain.handle('launch:stop', async (_event, instanceId: string) => {
+    if (!isNonEmptyString(instanceId)) return;
     await processService.stop(instanceId);
   });
 

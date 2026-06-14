@@ -166,7 +166,14 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   const [logTail, setLogTail] = useState("");
   const logContainerRef = useRef<HTMLDivElement>(null);
   const instanceIdForLogs =
-    instanceForProject?.id ?? (launching ? startedInstanceId : null);
+    startedInstanceId ??
+    instancesForProject.find(
+      (i) => i.status === "starting" || i.status === "running",
+    )?.id ??
+    (panelState === "error" || isStoppedOrFailed
+      ? instanceForProject?.id
+      : null);
+  const runningReadyUrl = runningForProject?.readyUrls?.[0];
   const isStoppedOrFailed =
     instanceForProject &&
     (instanceForProject.status === "stopped" ||
@@ -215,11 +222,16 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   }, []);
 
   useEffect(() => {
+    setBlockerLaunchPrompt((prev) => {
+      prev?.resolve(false);
+      return null;
+    });
     setStartedInstanceId(null);
     setPortConflict(null);
     setReadmeFallbackTrail([]);
     setSetupChecklistOpen(false);
     setSourceUrlInfo(null);
+    setSetupCompleteDismissed(false);
   }, [projectId]);
 
   useEffect(() => {
@@ -399,7 +411,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
 
   // Refetch last session when running instance URL changes (e.g. Vite picked port 3005 instead of 3000) so "Last port" and session stay in sync
   useEffect(() => {
-    if (!projectId || !runningForProject?.readyUrls?.[0]) return;
+    if (!projectId || !runningReadyUrl) return;
     let cancelled = false;
     void window.devlauncher.launch.getLastSession(projectId).then((s) => {
       if (!cancelled && s) {
@@ -409,7 +421,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     return () => {
       cancelled = true;
     };
-  }, [projectId, runningForProject?.readyUrls?.[0]]);
+  }, [projectId, runningReadyUrl]);
 
   useEffect(() => {
     if (!projectId) {
@@ -421,8 +433,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       if (!cancelled) setSetupPlan(p);
     });
     void window.devlauncher.setup.getState(projectId).then((s) => {
-      if (!cancelled && s?.setupCompleteDismissedAt)
-        setSetupCompleteDismissed(true);
+      if (!cancelled) setSetupCompleteDismissed(!!s?.setupCompleteDismissedAt);
     });
     return () => {
       cancelled = true;
@@ -514,6 +525,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
       setBlockerLaunchPrompt(null);
       if (!proceed) return;
     }
+    if (project.id !== projectId) return;
     setLaunching(true);
     setStartedInstanceId(null);
     setPortConflict(null);
@@ -582,7 +594,32 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   };
 
   const handleStartHyperframesSample = async () => {
-    if (!project || startingHyperframesSample) return;
+    if (
+      !project ||
+      startingHyperframesSample ||
+      launching ||
+      !!setupLaunchBlockedReason ||
+      !!portConflict
+    ) {
+      return;
+    }
+    const freshPlan = await window.devlauncher.setup.getPlan(project.id);
+    setSetupPlan(freshPlan);
+    const blockReason = freshPlan ? getLaunchBlockedReason(freshPlan) : null;
+    if (blockReason) {
+      setEditorToast(enrichSetupBlockedLaunchError(blockReason));
+      setTimeout(() => setEditorToast(null), 12_000);
+      return;
+    }
+    const freshClassification = freshPlan?.classification ?? null;
+    if (freshClassification?.type === "library") {
+      setEditorToast(
+        freshClassification.suggestion ??
+          "This repo is not a runnable app. Browse the source or examples instead.",
+      );
+      setTimeout(() => setEditorToast(null), 12_000);
+      return;
+    }
     const { response } = await window.devlauncher.dialog.showMessageBox({
       type: "question",
       title: "Create HyperFrames sample project?",
@@ -1090,6 +1127,32 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
             </div>
           )}
 
+          {panelState === "error" && instanceForProject && (
+            <div className="rounded-[var(--radius-lg)] border border-[rgb(var(--color-danger))]/50 bg-[rgb(var(--color-danger))]/10 px-4 py-4">
+              <p className="text-[15px] font-semibold text-[rgb(var(--color-text))]">
+                Launch failed
+              </p>
+              {instanceForProject.lastError && (
+                <p className="mt-2 text-[12px] text-[rgb(var(--color-danger))] leading-snug">
+                  {instanceForProject.lastError}
+                </p>
+              )}
+              {instanceForProject.exitCode != null && (
+                <p className="mt-1 text-[12px] text-[rgb(var(--color-text-secondary))]">
+                  Exit code: {instanceForProject.exitCode}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={handleRun}
+                disabled={launching || !!setupLaunchBlockedReason}
+                className="mt-3 rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+              >
+                Run again
+              </button>
+            </div>
+          )}
+
           {/* Post-run banner — honest about what was verified (server responding),
               with a warning variant when the page errors or looks like a dead-end. */}
           {panelState === "running" && mainUrl && (() => {
@@ -1178,7 +1241,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                 <button
                   type="button"
                   onClick={handleStartHyperframesSample}
-                  disabled={startingHyperframesSample || launching}
+                  disabled={startingHyperframesSample || launching || !!setupLaunchBlockedReason || !!portConflict}
                   className="shrink-0 rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
                 >
                   {startingHyperframesSample
@@ -1300,6 +1363,39 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                   onRecheck={refreshSetupPlan}
                   onRunClick={handleRun}
                 />
+              )}
+
+              {portConflict && panelState === "idle" && (
+                <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4">
+                  <p className="text-[13px] text-[rgb(var(--color-text))] mb-3">
+                    Port {portConflict.port} is already in use.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleResolvePortConflict("kill")}
+                      disabled={launching || portConflict.pid == null}
+                      className="min-h-[40px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+                    >
+                      {launching ? "…" : "Kill process & continue"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleResolvePortConflict("nextPort")}
+                      disabled={launching}
+                      className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[13px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5 disabled:opacity-50"
+                    >
+                      Use next port
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPortConflict(null)}
+                      className="text-[13px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </section>
               )}
 
               {/* Setup complete — ready to launch (dismissible) */}
@@ -1809,6 +1905,10 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                                         new CustomEvent("health-updated"),
                                       );
                                     }
+                                  } else {
+                                    showLaunchError(
+                                      result.error ?? "Could not apply fix.",
+                                    );
                                   }
                                 } finally {
                                   setFixingAction(null);
@@ -1910,39 +2010,6 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                       </section>
                     )}
 
-                  {/* Port conflict resolution */}
-                  {portConflict && panelState === "idle" && (
-                    <section className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4">
-                      <p className="text-[13px] text-[rgb(var(--color-text))] mb-3">
-                        Port {portConflict.port} is already in use.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleResolvePortConflict("kill")}
-                          disabled={launching || portConflict.pid == null}
-                          className="min-h-[40px] rounded-[var(--radius-md)] bg-[rgb(var(--color-primary))] px-4 py-2 text-[13px] font-medium text-white hover:opacity-90 disabled:opacity-50"
-                        >
-                          {launching ? "…" : "Kill process & continue"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleResolvePortConflict("nextPort")}
-                          disabled={launching}
-                          className="min-h-[40px] rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-4 py-2 text-[13px] font-medium hover:bg-white/10 disabled:opacity-50"
-                        >
-                          Use next port
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPortConflict(null)}
-                          className="text-[13px] text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text))]"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </section>
-                  )}
                 </>
               )}
             </div>

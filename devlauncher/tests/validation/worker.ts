@@ -207,7 +207,7 @@ async function strictHttpVerify(
   const res = await fetch(url, { redirect: "follow" });
   const acceptable = acceptableHttpStatusesForFramework(framework);
   const buf = await res.arrayBuffer();
-  const bodyOk = buf.byteLength > 0;
+  const bodyOk = res.status === 304 || buf.byteLength > 0;
   const ok = acceptable.includes(res.status) && bodyOk;
   const preview = new TextDecoder()
     .decode(buf.slice(0, Math.min(200, buf.byteLength)))
@@ -960,7 +960,10 @@ async function main(): Promise<void> {
       const bunPrereq = launchPlan.steps.find(
         (s) => s.kind === "prerequisite" && s.id === "prereq_bun",
       );
-      const allowBunLaunchProfiles = !bunPrereq || bunPrereq.status === "pass";
+      const allowBunLaunchProfiles =
+        !bunPrereq ||
+        bunPrereq.status === "pass" ||
+        bunPrereq.status === "warning";
       let profileCandidates = profilesAfterSetup as CandidateLaunchProfile[];
       if (!allowYarnLaunchProfiles && profileCandidates.length > 0) {
         const withoutYarn = profileCandidates.filter((p) => !profileUsesYarn(p));
