@@ -5,6 +5,7 @@
 <i>Built because I was tired of losing afternoons to other people's setup instructions.</i>
 
 <p>
+  <a href="https://runmyrepo.com/run?repo=ashisht1812/runmyrepo&utm_source=badge&utm_campaign=readme&utm_medium=github"><img src="https://img.shields.io/badge/Run_in-runmyrepo-22c55e?style=for-the-badge" alt="Run in runmyrepo" /></a>
   <a href="https://github.com/ashisht1812/runmyrepo/releases/latest"><img src="https://img.shields.io/badge/Download_for_Windows-Free-22c55e?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
   <a href="https://runmyrepo.com"><img src="https://img.shields.io/badge/Website-runmyrepo.com-111827?style=for-the-badge" alt="runmyrepo website" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=for-the-badge" alt="MIT license" /></a>

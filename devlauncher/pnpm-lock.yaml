@@ -42,9 +42,6 @@ importers:
         specifier: ^3.23.8
         version: 3.25.76
     devDependencies:
-      '@electron/rebuild':
-        specifier: ^3.6.0
-        version: 3.6.1
       '@types/better-sqlite3':
         specifier: ^7.6.11
         version: 7.6.13

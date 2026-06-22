@@ -94,7 +94,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
     void window.devlauncher.app.resolveCargoExe().then((r) =>
       setCargoProbe({ cargoExe: r.cargoExe, source: r.source }),
     );
-  }, [settings?.rustCargoBinDir]);
+  }, [settings]);
 
   useEffect(() => {
     if (!scanState || scanState !== 'scanning') return;

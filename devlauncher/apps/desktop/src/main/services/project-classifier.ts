@@ -17,6 +17,30 @@ export interface ProjectClassification {
   monorepoStructure?: boolean;
 }
 
+type PackageJsonLike = Record<string, unknown> & {
+  bin?: unknown;
+  exports?: unknown;
+  files?: unknown;
+  main?: unknown;
+  module?: unknown;
+  name?: unknown;
+  private?: unknown;
+  publishConfig?: unknown;
+  scripts?: unknown;
+  version?: unknown;
+  workspaces?: unknown;
+};
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readPackageJson(p: string): PackageJsonLike | null {
+  return asObject(safeReadJson(p)) as PackageJsonLike | null;
+}
+
 function fileExists(p: string): boolean {
   try {
     return fs.existsSync(p);
@@ -414,13 +438,11 @@ export function classifyProject(projectPath: string): ProjectClassification {
     path.join(projectPath, "pnpm-workspace.yaml"),
   );
   const lernaJson = fileExists(path.join(projectPath, "lerna.json"));
-  const rootPkg = fileExists(pkgPath) ? (safeReadJson(pkgPath) as any) : null;
+  const rootPkg = fileExists(pkgPath) ? readPackageJson(pkgPath) : null;
   const npmShort = npmPackageShortName(rootPkg);
   const hasWorkspaces =
-    rootPkg &&
-    typeof rootPkg === "object" &&
-    (Array.isArray((rootPkg as any).workspaces) ||
-      typeof (rootPkg as any).workspaces === "object");
+    rootPkg != null &&
+    (Array.isArray(rootPkg.workspaces) || typeof rootPkg.workspaces === "object");
 
   const hasDockerConfig =
     fileExists(dockerfilePath) ||
@@ -596,8 +618,8 @@ export function classifyProject(projectPath: string): ProjectClassification {
   if (
     pkgJson &&
     typeof pkgJson === "object" &&
-    typeof (pkgJson as any).name === "string" &&
-    (pkgJson as any).name.toLowerCase().includes("json-server") &&
+    typeof pkgJson.name === "string" &&
+    pkgJson.name.toLowerCase().includes("json-server") &&
     !hasStartScript
   ) {
     return {
@@ -613,15 +635,15 @@ export function classifyProject(projectPath: string): ProjectClassification {
 
   // Strong library signal: publishable package metadata with no dev server intent.
   if (pkgJson && typeof pkgJson === "object") {
-    const isPrivate = (pkgJson as any).private === true;
-    const hasVersion = typeof (pkgJson as any).version === "string";
-    const hasName = typeof (pkgJson as any).name === "string";
-    const hasFilesField = Array.isArray((pkgJson as any).files);
-    const hasPublishConfig = typeof (pkgJson as any).publishConfig === "object";
+    const isPrivate = pkgJson.private === true;
+    const hasVersion = typeof pkgJson.version === "string";
+    const hasName = typeof pkgJson.name === "string";
+    const hasFilesField = Array.isArray(pkgJson.files);
+    const hasPublishConfig = typeof pkgJson.publishConfig === "object";
     const hasExportsOrMain =
-      typeof (pkgJson as any).main === "string" ||
-      typeof (pkgJson as any).exports !== "undefined" ||
-      typeof (pkgJson as any).module === "string";
+      typeof pkgJson.main === "string" ||
+      typeof pkgJson.exports !== "undefined" ||
+      typeof pkgJson.module === "string";
 
     if (
       !isPrivate &&
@@ -790,9 +812,9 @@ export function classifyProject(projectPath: string): ProjectClassification {
   // General JS/TS: if package exists but no start/dev/serve, assume library.
   if (pkgJson) {
     const hasExportsOrMain =
-      typeof (pkgJson as any).main === "string" ||
-      typeof (pkgJson as any).exports !== "undefined" ||
-      typeof (pkgJson as any).module === "string";
+      typeof pkgJson.main === "string" ||
+      typeof pkgJson.exports !== "undefined" ||
+      typeof pkgJson.module === "string";
     if (hasExportsOrMain || hasBuildLikeScript) {
       if (hasNpmWorkflowScript(scripts)) {
         return {

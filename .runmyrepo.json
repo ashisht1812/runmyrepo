@@ -1,0 +1,14 @@
+{
+  "name": "runmyrepo",
+  "projectRoot": "devlauncher",
+  "type": "generic_desktop_app",
+  "framework": "Electron",
+  "launch": {
+    "command": "pnpm",
+    "args": ["run", "dev"],
+    "workingDirectory": ".",
+    "expectedPorts": [],
+    "expectedUrls": []
+  },
+  "tags": ["electron", "developer-tools", "github"]
+}

@@ -4,10 +4,17 @@
   "private": true,
   "description": "runmyrepo desktop app for running GitHub repos locally",
   "author": "Ashish Thorat",
+  "license": "MIT",
+  "homepage": "https://github.com/ashisht1812/runmyrepo#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ashisht1812/runmyrepo.git",
+    "directory": "apps/desktop"
+  },
   "type": "module",
   "main": "./out/main/main/index.js",
   "scripts": {
-    "postinstall": "electron-rebuild -f -w better-sqlite3",
+    "postinstall": "electron-builder install-app-deps",
     "start": "node node_modules/electron-vite/bin/electron-vite.js dev",
     "dev": "node node_modules/electron-vite/bin/electron-vite.js dev",
     "build": "node node_modules/electron-vite/bin/electron-vite.js build",
@@ -25,7 +32,6 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@electron/rebuild": "^3.6.0",
     "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.9.0",
     "@types/react": "^18.3.12",

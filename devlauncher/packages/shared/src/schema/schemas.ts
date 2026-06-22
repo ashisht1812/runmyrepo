@@ -58,9 +58,11 @@ export const appSettingsSchema = z.object({
 export type AppSettingsInput = z.input<typeof appSettingsSchema>;
 export type AppSettingsOutput = z.output<typeof appSettingsSchema>;
 
-/** .devlauncher.json project config (read-only; never overwrite silently) */
-export const devlauncherJsonSchema = z.object({
+/** .runmyrepo.json / .devlauncher.json project config (read-only; never overwrite silently) */
+export const runmyrepoJsonSchema = z.object({
   name: z.string().optional(),
+  projectRoot: z.string().optional(),
+  preferredSubdirectory: z.string().optional(),
   type: z.string().optional(),
   framework: z.string().optional(),
   launch: z
@@ -78,4 +80,7 @@ export const devlauncherJsonSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
+export const devlauncherJsonSchema = runmyrepoJsonSchema;
+
+export type RunMyRepoJson = z.infer<typeof runmyrepoJsonSchema>;
 export type DevLauncherJson = z.infer<typeof devlauncherJsonSchema>;

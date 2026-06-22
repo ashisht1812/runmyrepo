@@ -1,0 +1,31 @@
+name: Detector request
+description: Request better detection for a framework, language, or repo shape
+title: "[Detector]: "
+labels:
+  - detector
+  - enhancement
+body:
+  - type: input
+    id: ecosystem
+    attributes:
+      label: Ecosystem or framework
+      placeholder: Next.js, FastAPI, Laravel, Spring Boot, etc.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Files or commands that identify it
+      description: List config files, scripts, README commands, ports, or launch hints.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected launch behavior
+      placeholder: Command, working directory, expected port or URL.
+  - type: textarea
+    id: sample
+    attributes:
+      label: Public sample repo
+      description: Link a public repo only if you can share it safely.

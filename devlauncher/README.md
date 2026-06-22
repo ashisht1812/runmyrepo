@@ -1,19 +1,34 @@
-# runmyrepo — development workspace
+# runmyrepo
 
-This folder is the pnpm workspace for the **runmyrepo** desktop app.
-For what the product does and how to get it, see the [main README](../README.md).
+**runmyrepo** is a free, open-source desktop app that helps developers find local projects, understand how they run, and launch them without re-learning each repo from scratch.
 
----
+It scans folders you choose, detects project types and launch commands, keeps a local inventory, and gives you a clearer path from "I cloned this" to "it is running."
 
-## Quick start
+## What It Does
+
+| Area | What you get |
+| :--- | :--- |
+| Project inventory | Scan selected folders and keep a local catalog of repos and apps |
+| Launch intelligence | Detect Node, Python, Docker, Go, Rust, Java, .NET, Ruby, PHP, Flutter, and static projects |
+| Clone flow | Paste a GitHub URL, preview the repo, clone it, and optionally run setup |
+| Setup guidance | Surface missing tools, `.env` needs, service blockers, and practical next steps |
+| Dashboard | See running projects, recently used repos, changed config, and items needing attention |
+| Local persistence | Store settings and project metadata locally with SQLite |
+
+## Download
+
+Packaged Windows builds are produced as `runmyrepo-Setup-<version>.exe`.
+
+Until public releases are published, build the installer locally:
 
 ```bash
-cd devlauncher    # from the repository root
-pnpm install      # also rebuilds better-sqlite3 for Electron
-pnpm dev          # run the desktop app
+pnpm install
+pnpm package
 ```
 
-### Requirements
+The installer will be written to `apps/desktop/release`.
+
+## Requirements
 
 | Tool | Version |
 | :--- | :--- |
@@ -21,40 +36,41 @@ pnpm dev          # run the desktop app
 | pnpm | 9+ |
 | Windows | 10/11 for packaged desktop builds |
 
-### Useful commands
+macOS and Linux are not packaged yet. The code is Electron-based, but the current production release target is Windows.
+
+## Quick Start For Contributors
+
+```bash
+git clone https://github.com/ashisht1812/runmyrepo.git
+cd runmyrepo
+pnpm install
+pnpm dev
+```
+
+## Useful Commands
 
 | Command | Purpose |
 | :--- | :--- |
 | `pnpm dev` | Run the Electron desktop app |
 | `pnpm build` | Production build |
 | `pnpm preview` | Run the built app |
-| `pnpm package` | Build the Windows installer (see [docs/RELEASING.md](../docs/RELEASING.md)) |
-| `pnpm lint` | ESLint over source files (`scripts/lint.mjs` prunes fixtures and generated output) |
+| `pnpm lint` | ESLint over source files |
+| `pnpm typecheck` | TypeScript checks for shared packages |
+| `pnpm test` | Unit tests for shared launch/setup logic |
+| `pnpm smoke` | Build and run the Electron smoke test |
+| `pnpm package:dir` | Build an unpacked Windows app for smoke testing |
+| `pnpm package` | Build the Windows installer |
 
----
-
-## Workspace layout
+## Workspace Layout
 
 ```text
-devlauncher/
-  apps/desktop/        # Electron main · preload · React renderer
-  packages/shared/     # Models, schemas, shared logic
+runmyrepo/
+  apps/desktop/        # Electron main, preload, and React renderer
+  packages/shared/     # Models, schemas, shared launch/setup logic
   packages/detectors/  # Stack detectors and README cross-checks
   docs/                # Architecture, setup engine, process engine, detectors
-  tests/               # Validation harness, e2e fixtures
+  tests/               # Validation harness and fixtures
 ```
-
-## What's inside the app
-
-| Area | What you get |
-| :--- | :--- |
-| **Clone flow** | GitHub preview, destination picker, full setup or clone-only |
-| **Dashboard** | Running instances, needs attention, insights |
-| **Project** | Launch profiles, setup panel, logs, port conflict handling, open in editor / folder / terminal |
-| **Settings** | Scan roots, cache, tooling paths where relevant |
-| **Persistence** | SQLite-backed plans and checks; fast return visits |
-
----
 
 ## Documentation
 
@@ -66,43 +82,37 @@ devlauncher/
 | [docs/detector-overview.md](docs/detector-overview.md) | Detection overview |
 | [docs/DETECTORS.md](docs/DETECTORS.md) | Full detector spec |
 | [docs/AUTORUN_RELIABILITY.md](docs/AUTORUN_RELIABILITY.md) | Pipeline, diagnostics, failure taxonomy |
+| [docs/PRIVACY.md](docs/PRIVACY.md) | Local data, network, and privacy notes |
+| [docs/RELEASING.md](docs/RELEASING.md) | Production release checklist |
 
----
-
-## Native modules
+## Native Modules
 
 This repo is a pnpm workspace. You may see `node_modules` at the workspace root and under `apps/desktop`; both are expected.
 
-`better-sqlite3` is rebuilt for Electron via `postinstall` in `apps/desktop` using `electron-rebuild -f -w better-sqlite3`. If rebuild fails with a file lock, close the app or IDE and run `pnpm install` again from the workspace root.
+`better-sqlite3` is rebuilt for Electron through the `postinstall` script in `apps/desktop` using `electron-builder install-app-deps`. If rebuild fails with a file lock, close the app or IDE and run `pnpm install` again from the workspace root.
 
----
-
-## Configuration (high level)
+## Configuration
 
 | Topic | Notes |
 | :--- | :--- |
-| **Scan roots** | Concrete folders (e.g. `E:\Projects`), not bare system drives; depth 1–10 (default 3). |
-| **Launch** | Detector defaults (`npm run dev`, Nx/Turbo, `uvicorn`, …); commands editable per project in the app. |
-| **Setup** | Inferred from files and `.env.example`; blockers when external services are mandatory. |
+| Scan roots | Use concrete folders, such as `E:\Projects`, not bare system drives |
+| Launch | Detector defaults are editable per project in the app |
+| Setup | Inferred from files and `.env.example`; mandatory external services appear as explicit blockers |
+| Data | App data is stored locally; see [docs/PRIVACY.md](docs/PRIVACY.md) |
 
----
+## Community
 
-## Troubleshooting
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+- Use [GitHub Issues](https://github.com/ashisht1812/runmyrepo/issues) for bugs and feature requests.
+- Use [SECURITY.md](SECURITY.md) for vulnerability reports.
+- Be kind and practical; this project follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-| Symptom | What to try |
-| :--- | :--- |
-| Project missing | Folder moved or deleted — fix the path or adjust scan roots. |
-| Run disabled | Resolve the listed blocker, then re-scan. |
-| Slow scan | Use a project folder as the scan root, not an entire drive. |
-| Port keeps changing after Stop | Make sure the full process tree stopped; clear stray `node.exe` processes if needed. |
-| Clone stuck on resolving deltas | Large repo — clone to a local disk path and avoid heavy cloud-sync folders. |
+## Project Status
 
----
+runmyrepo is currently a free, open-source project under the MIT License. No paid services, paid support, subscriptions, consulting, or commercial plans are offered by this project at this time.
 
-<div align="center">
+## License
 
-**runmyrepo** — from repo to running app, with clarity.
+runmyrepo is free and open source under the [MIT License](LICENSE).
 
-Created by [Ashish Thorat](https://github.com/ashisht1812) · [LinkedIn](https://www.linkedin.com/in/ashishthorat) · [MIT](../LICENSE)
-
-</div>
+Created by [Ashish Thorat](https://github.com/ashisht1812) · [LinkedIn](https://www.linkedin.com/in/ashishthorat).

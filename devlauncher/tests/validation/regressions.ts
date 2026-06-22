@@ -122,6 +122,52 @@ async function testResolveHonorsPreferredSubdirectory(): Promise<void> {
   });
 }
 
+async function testResolveHonorsRunmyrepoConfigProjectRoot(): Promise<void> {
+  await withTempDir("rmr-detect-config-root-", async (dir) => {
+    mkdirp(path.join(dir, "desktop"));
+    writeJson(path.join(dir, "package.json"), {
+      name: "repo-root",
+      private: true,
+      scripts: {
+        dev: "npm run dev --prefix desktop",
+      },
+    });
+    writeJson(path.join(dir, ".runmyrepo.json"), {
+      projectRoot: "desktop",
+      type: "generic_desktop_app",
+      framework: "Electron",
+      launch: {
+        command: "pnpm",
+        args: ["run", "dev"],
+        expectedPorts: [],
+        expectedUrls: [],
+      },
+    });
+    writeJson(path.join(dir, "desktop", "package.json"), {
+      name: "desktop-app",
+      private: true,
+      scripts: {
+        dev: "electron-vite dev",
+      },
+      devDependencies: {
+        electron: "^30.0.0",
+        "electron-vite": "^2.0.0",
+      },
+    });
+
+    const resolved = await resolveBestDetectionTarget(dir);
+    assert.ok(resolved);
+    assert.equal(
+      path.normalize(resolved.projectPath),
+      path.normalize(path.join(dir, "desktop")),
+    );
+    assert.equal(resolved.result.type, "generic_desktop_app");
+    assert.equal(resolved.result.framework, "Electron");
+    assert.deepEqual(resolved.result.suggestedLaunchProfiles[0]?.expectedPorts, []);
+    assert.deepEqual(resolved.result.suggestedLaunchProfiles[0]?.expectedUrls, []);
+  });
+}
+
 function parseWorkspacePrefix(output: string): string | null {
   for (const line of output.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -202,6 +248,10 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
     fn: testResolveHonorsPreferredSubdirectory,
   },
   {
+    name: "resolver: .runmyrepo.json projectRoot wins",
+    fn: testResolveHonorsRunmyrepoConfigProjectRoot,
+  },
+  {
     name: "pnpm: --ignore-workspace avoids parent workspace capture",
     fn: testPnpmIgnoreWorkspaceFlagAvoidsParentWorkspace,
   },
@@ -211,7 +261,7 @@ let failures = 0;
 for (const test of TESTS) {
   try {
     await test.fn();
-    console.log(`PASS ${test.name}`);
+    console.info(`PASS ${test.name}`);
   } catch (error) {
     failures += 1;
     const message = error instanceof Error ? error.stack ?? error.message : String(error);
@@ -223,5 +273,5 @@ for (const test of TESTS) {
 if (failures > 0) {
   process.exitCode = 1;
 } else {
-  console.log(`All ${TESTS.length} regression tests passed.`);
+  console.info(`All ${TESTS.length} regression tests passed.`);
 }

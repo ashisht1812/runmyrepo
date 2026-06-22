@@ -13,7 +13,7 @@ How runmyrepo **runs** projects after setup: spawn, logs, ports, and clean shutd
 - **Stop / restart** — On Windows, **`taskkill /T /F`** on the process tree so child processes (e.g. `node` under `npm`) exit and ports free; brief delay before restart.
 - **Quit** — Stop all project processes when the app exits; optional orphan cleanup via PID file.
 
-Launch profiles come from detectors or `.devlauncher.json`; default profile is used unless the user picks another.
+Launch profiles come from detectors, README hints, or `.runmyrepo.json` / `.devlauncher.json`; the default profile is used unless the user picks another.
 
 ## Honest limits
 
