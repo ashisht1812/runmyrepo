@@ -145,10 +145,22 @@ async function installInstallable(
       check: { id, label, status: "warn", detail: `${item.kind} needs manual setup (not auto-copied)` },
     };
   }
-  if (!hostInstalled || !userSkillPath) {
+  if (!hostInstalled) {
     return {
       installed: false,
       check: { id, label, status: "warn", detail: `${item.host} host not available; skipped` },
+    };
+  }
+  if (!userSkillPath) {
+    // e.g. Cursor: no user-level skills directory — rules are managed inside the app.
+    return {
+      installed: false,
+      check: {
+        id,
+        label,
+        status: "warn",
+        detail: `${item.host} has no user-level install directory; add this ${item.kind} manually in the host app`,
+      },
     };
   }
   const target = resolveInstallTarget(item.kind, item.filePath, item.directoryPath, userSkillPath);

@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing git tag to build and publish (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    defaults:
+      run:
+        working-directory: devlauncher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+
+      # pnpm version comes from the packageManager field in package.json
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: devlauncher/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build Windows installer
+        run: pnpm package
+
+      - name: Checksums
+        shell: bash
+        run: sha256sum apps/desktop/release/*.exe > apps/desktop/release/SHA256SUMS.txt
+
+      - name: Prepare release notes
+        shell: bash
+        working-directory: .
+        run: |
+          if [ -f "docs/release-notes-${RELEASE_TAG}.md" ]; then
+            cp "docs/release-notes-${RELEASE_TAG}.md" RELEASE_NOTES.md
+          else
+            printf 'runmyrepo %s\n' "$RELEASE_TAG" > RELEASE_NOTES.md
+          fi
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: runmyrepo ${{ env.RELEASE_TAG }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            devlauncher/apps/desktop/release/runmyrepo-Setup-*.exe
+            devlauncher/apps/desktop/release/runmyrepo-Setup-*.exe.blockmap
+            devlauncher/apps/desktop/release/latest.yml
+            devlauncher/apps/desktop/release/SHA256SUMS.txt

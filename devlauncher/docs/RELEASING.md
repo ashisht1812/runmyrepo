@@ -54,6 +54,14 @@ This checklist is for a Windows production release from the workspace root.
    - No stale legacy installer artifacts in the folder
    - Signature present if this is a public release
 
+## macOS (not yet shipped)
+
+`pnpm --filter @devlauncher/desktop package:mac` builds a dmg (x64 + arm64), but only on a mac. Before the first public mac release:
+
+- Add a 512x512+ `apps/desktop/build/icon.png` (or `icon.icns`) — the current `icon.ico` is Windows-only, so the mac build falls back to the default Electron icon.
+- Sign and notarize (`CSC_LINK`/`APPLE_ID` env vars); unnotarized apps are blocked by Gatekeeper unless the user right-click-opens.
+- Smoke-test launch/setup flows on macOS — main-process code paths are `win32`-guarded but have not been exercised on a mac.
+
 ## Distribution Notes
 
 Unsigned local builds work for testing, but Windows SmartScreen will warn users. Configure signing before broad distribution.

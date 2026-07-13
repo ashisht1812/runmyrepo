@@ -21,6 +21,7 @@
     "preview": "node node_modules/electron-vite/bin/electron-vite.js preview",
     "package": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win",
     "package:dir": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win --dir",
+    "package:mac": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --mac",
     "auto-test": "node node_modules/electron-vite/bin/electron-vite.js build && electron ./out/main/main/index.js --auto-test"
   },
   "dependencies": {
@@ -68,6 +69,18 @@
           ]
         }
       ]
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools"
     },
     "nsis": {
       "oneClick": false,

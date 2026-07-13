@@ -49,8 +49,8 @@ const HOST_PROBES: HostProbe[] = [
   },
   {
     host: "copilot",
-    label: "GitHub CLI",
-    command: "gh",
+    label: "Copilot CLI",
+    command: "copilot",
     versionArgs: ["--version"],
     userSkillPath: path.join(home, ".copilot", "skills"),
   },
