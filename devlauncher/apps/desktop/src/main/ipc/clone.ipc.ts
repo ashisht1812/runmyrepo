@@ -41,6 +41,7 @@ import {
   enrichGitPullFailure,
   enrichInvalidGitHubUrl,
   parseGitHubUrl,
+  RUNMYREPO_NOT_AT_FAULT,
 } from "@devlauncher/shared";
 import { nameFromPath } from "@devlauncher/shared/utils/paths";
 
@@ -119,7 +120,7 @@ async function buildClonePreflight(url: string): Promise<ClonePreflight> {
         "What to do:\n" +
         "• Install Git for Windows from https://git-scm.com/download/win\n" +
         "• Restart RunMyRepo after installation so the updated PATH is available.\n\n" +
-        "This usually reflects the repository's requirements or your machine — not a defect in RunMyRepo itself.",
+        RUNMYREPO_NOT_AT_FAULT,
     };
   }
 
