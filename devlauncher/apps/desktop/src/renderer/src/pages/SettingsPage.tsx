@@ -22,7 +22,22 @@ const AUTHOR_GITHUB_URL = 'https://github.com/ashisht1812';
 // The LinkedIn link is hidden if this is empty.
 const AUTHOR_LINKEDIN_URL = 'https://www.linkedin.com/in/ashishthorat';
 
-type SettingsTab = 'scan-roots' | 'preferences' | 'exclusions' | 'advanced' | 'about';
+type SettingsTab = 'scan-roots' | 'preferences' | 'exclusions' | 'advanced' | 'supported' | 'about';
+
+/** One-click run support, per verified detect → launch-command testing. */
+const SUPPORTED_STACKS: { stack: string; examples: string; command: string; verified?: boolean }[] = [
+  { stack: 'Node', examples: 'Next.js, Remix, Nuxt, Vite, SvelteKit, Astro', command: 'pnpm / npm / yarn run dev', verified: true },
+  { stack: 'Python web', examples: 'Django', command: 'python manage.py runserver' },
+  { stack: 'Python web', examples: 'Flask', command: 'python -m flask … run', verified: true },
+  { stack: 'Go', examples: 'net/http, etc.', command: 'go run .' },
+  { stack: 'Rust', examples: 'CLI / web', command: 'cargo run' },
+  { stack: 'Java', examples: 'Maven, Spring Boot', command: 'mvn spring-boot:run' },
+  { stack: 'Ruby', examples: 'Rails', command: 'bundle exec rails server' },
+  { stack: 'PHP', examples: 'Laravel', command: 'php artisan serve' },
+  { stack: 'Flutter', examples: 'Dart/Flutter app', command: 'flutter run' },
+  { stack: 'Docker', examples: 'docker-compose', command: 'docker compose up' },
+  { stack: '.NET', examples: 'WPF/WinForms, web', command: 'dotnet run --project …' },
+];
 type DestructiveStep = null | 'intro' | 'confirm';
 type ScanState = 'idle' | 'scanning' | 'complete' | 'cancelled';
 
@@ -333,7 +348,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
           <h1 className="text-[18px] font-semibold tracking-tight text-[rgb(var(--color-text))]">Settings</h1>
         </div>
         <div className="mt-4 flex gap-1 border-b border-[rgb(var(--color-border))]">
-          {(['scan-roots', 'preferences', 'exclusions', 'advanced', 'about'] as const).map((tab) => (
+          {(['scan-roots', 'preferences', 'exclusions', 'advanced', 'supported', 'about'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -344,7 +359,7 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
                   : 'text-[rgb(var(--color-text-tertiary))] hover:text-[rgb(var(--color-text-secondary))]'
               }`}
             >
-              {tab === 'scan-roots' ? 'Scan roots' : tab}
+              {tab === 'scan-roots' ? 'Scan roots' : tab === 'supported' ? 'Supported' : tab}
             </button>
           ))}
         </div>
@@ -1004,6 +1019,41 @@ export function SettingsPage({ onBack }: SettingsPageProps) {
           </section>
 
           {/* About */}
+          <section ref={(el) => { sectionRefs.current['supported'] = el; }} className="mt-10 scroll-mt-4">
+            <h2 className="text-[13px] font-semibold text-[rgb(var(--color-text))]">Supported stacks (one-click run)</h2>
+            <p className="mt-1 text-[11px] text-[rgb(var(--color-text-tertiary))]">
+              These stacks are auto-detected and get a launch command with no manual config.
+              10 ecosystems supported. ✓ = end-to-end verified live (clone → install → dev server → HTTP 200).
+            </p>
+            <div className="mt-3 overflow-hidden rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))]">
+              <table className="w-full text-[11px]">
+                <thead>
+                  <tr className="border-b border-[rgb(var(--color-border))] text-left text-[rgb(var(--color-text-tertiary))]">
+                    <th className="px-3 py-2 font-medium">Stack</th>
+                    <th className="px-3 py-2 font-medium">Examples</th>
+                    <th className="px-3 py-2 font-medium">Run command</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {SUPPORTED_STACKS.map((s, i) => (
+                    <tr key={`${s.stack}-${i}`} className="border-b border-[rgb(var(--color-border))]/50 last:border-0">
+                      <td className="px-3 py-2 font-medium text-[rgb(var(--color-text))] whitespace-nowrap">
+                        {s.stack}{s.verified && <span className="ml-1 text-[rgb(var(--color-success))]" title="Verified live (HTTP 200)">✓</span>}
+                      </td>
+                      <td className="px-3 py-2 text-[rgb(var(--color-text-secondary))]">{s.examples}</td>
+                      <td className="px-3 py-2 font-mono text-[10px] text-[rgb(var(--color-text-secondary))]">{s.command}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="mt-3 space-y-1.5 text-[11px] text-[rgb(var(--color-text-secondary))]">
+              <li>• <span className="font-medium text-[rgb(var(--color-text))]">One-click ≠ zero prerequisites.</span> The app detects and issues the run command, but the matching toolchain must be installed (e.g. <span className="font-mono text-[10px]">mvn</span>, <span className="font-mono text-[10px]">ruby/bundler</span>, <span className="font-mono text-[10px]">php/composer</span>, <span className="font-mono text-[10px]">go</span>, <span className="font-mono text-[10px]">docker</span>). Missing tools are surfaced in setup guidance, not installed.</li>
+              <li>• <span className="font-medium text-[rgb(var(--color-text))]">Web apps</span> (port-binding) get the full launch + browser-ready experience. <span className="font-medium text-[rgb(var(--color-text))]">CLI/desktop</span> stacks (Rust CLI, .NET desktop, Flutter) run the command but have no HTTP port to probe.</li>
+              <li>• <span className="font-medium text-[rgb(var(--color-text))]">Static sites are not one-click</span> — they’re identified but not auto-launched.</li>
+            </ul>
+          </section>
+
           <section ref={(el) => { sectionRefs.current['about'] = el; }} className="mt-10 scroll-mt-4">
             <h2 className="text-[13px] font-semibold text-[rgb(var(--color-text))]">About runmyrepo</h2>
             <div className="mt-3 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] bg-[rgb(var(--color-surface))] p-4 space-y-3">

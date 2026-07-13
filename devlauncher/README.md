@@ -9,11 +9,38 @@ It scans folders you choose, detects project types and launch commands, keeps a 
 | Area | What you get |
 | :--- | :--- |
 | Project inventory | Scan selected folders and keep a local catalog of repos and apps |
-| Launch intelligence | Detect Node, Python, Docker, Go, Rust, Java, .NET, Ruby, PHP, Flutter, and static projects |
+| Launch intelligence | Detect and launch Node, Python, Docker, Go, Rust, Java, .NET, Ruby, PHP, and Flutter projects; static sites are identified but not auto-launched |
 | Clone flow | Paste a GitHub URL, preview the repo, clone it, and optionally run setup |
 | Setup guidance | Surface missing tools, `.env` needs, service blockers, and practical next steps |
 | Dashboard | See running projects, recently used repos, changed config, and items needing attention |
 | Local persistence | Store settings and project metadata locally with SQLite |
+
+## Supported stacks (one-click run)
+
+These stacks are auto-detected and get a launch command with **no manual config**. ✓ = end-to-end verified live (clone → install → dev server → HTTP 200).
+
+| Stack | Detected type | Auto run command | Verified |
+| :--- | :--- | :--- | :--- |
+| **Node** (Next.js, Remix, Nuxt, Vite, SvelteKit, Astro…) | `node_web_app` | `pnpm/npm/yarn run dev` | ✓ |
+| **Python web** (Django) | `python_web_app` | `python manage.py runserver` | |
+| **Python web** (Flask) | `python_web_app` | `python -m flask … run` | ✓ |
+| **Go** | `go_web_app` | `go run .` | |
+| **Rust** | `rust_cli` / `rust_web_app` | `cargo run` | |
+| **Java** (Maven, Spring Boot) | `java_web_app` | `mvn spring-boot:run` | |
+| **Ruby** (Rails) | `ruby_web_app` | `bundle exec rails server` | |
+| **PHP** (Laravel) | `php_web_app` | `php artisan serve` | |
+| **Flutter** | `flutter_app` | `flutter run` | |
+| **Docker** | `docker_compose` | `docker compose up` | |
+| **.NET** (WPF/WinForms, web) | `dotnet_desktop_app` / `dotnet_web_app` | `dotnet run --project …` | |
+
+**That's 10 ecosystems** (Node, Python, Go, Rust, Java, .NET, Ruby, PHP, Flutter, Docker) detected with a correct one-click run command.
+
+**Caveats (honesty matters):**
+
+- **One-click ≠ zero prerequisites.** The app *detects and issues* the run command, but the matching toolchain must be installed (e.g. `mvn` for Java, `ruby/bundler`, `php/composer`, `go`, `docker`). Missing tools are surfaced in setup guidance, not installed.
+- **Live-verified end-to-end:** Node/Next.js and Python/Flask (clone → install → dev server → HTTP 200). The other 8 are verified at the **detection + command** level; their install/launch simply needs the toolchain present.
+- **Web apps** (port-binding) get the full launch + browser-ready experience. **CLI/desktop** stacks (Rust CLI, .NET desktop, Flutter) run the command but have no HTTP port to probe.
+- **Static sites are not one-click** — they are identified but not auto-launched.
 
 ## Download
 

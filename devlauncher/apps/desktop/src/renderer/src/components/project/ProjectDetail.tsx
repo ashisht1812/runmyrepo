@@ -1250,8 +1250,11 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                 </div>
               )}
 
-              {showAgentSetupPanel && setupPlan?.agentSetup && (
-                <AgentSetupPanel agentSetup={setupPlan.agentSetup} />
+              {showAgentSetupPanel && setupPlan?.agentSetup && projectId && (
+                <AgentSetupPanel
+                  agentSetup={setupPlan.agentSetup}
+                  projectId={projectId}
+                />
               )}
 
               {/* Launch card: command + edit, Auto-detect port - Last known */}

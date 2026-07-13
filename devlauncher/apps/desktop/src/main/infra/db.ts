@@ -144,6 +144,27 @@ function migrate(database: Database.Database): void {
   migrateV3SetupState(database);
   migrateV4GitHubUrl(database);
   migrateV5Cache(database);
+  migrateV7AgentTrust(database);
+}
+
+function migrateV7AgentTrust(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS agent_trust_prefs (
+      project_id TEXT PRIMARY KEY,
+      trusted INTEGER NOT NULL DEFAULT 0,
+      decided_at TEXT,
+      FOREIGN KEY (project_id) REFERENCES projects(id)
+    );
+    CREATE TABLE IF NOT EXISTS agent_setup_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      project_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      applied_ids TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_runs_project ON agent_setup_runs(project_id);
+  `);
 }
 
 function migrateV5Cache(database: Database.Database): void {
