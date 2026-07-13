@@ -45,8 +45,8 @@ Structured payloads use `FailureTaxonomyCode` from `@devlauncher/shared` (see `m
 ## Validation
 
 - **Harness:** `apps/desktop/src/main/auto-test.ts` — matrix of representative repos and phases.
-- **CLI:** From the **devlauncher** repo root, run `pnpm --dir apps/desktop run auto-test` (builds the desktop main bundle, then `electron ./out/main/main/index.js --auto-test` runs the harness and exits).
-- **Artifacts (each run):** Under the **devlauncher** repo root at `tests/e2e-real/` (paths resolve from `apps/desktop` via `../../tests/e2e-real/`):
+- **CLI:** From the **runmyrepo** repo root, run `pnpm --dir apps/desktop run auto-test` (builds the desktop main bundle, then `electron ./out/main/main/index.js --auto-test` runs the harness and exits).
+- **Artifacts (each run):** Under the **runmyrepo** repo root at `tests/e2e-real/` (paths resolve from `apps/desktop` via `../../tests/e2e-real/`):
   - `auto-test-results.md` — human report: pass rate **by category**, **failure taxonomy counts**, baseline delta (optional), example passes/failures.
   - `auto-test-results.json` — machine-readable `{ summary, repos }` for dashboards or CI.
   - `repos/` — cloned working copies (created as needed).

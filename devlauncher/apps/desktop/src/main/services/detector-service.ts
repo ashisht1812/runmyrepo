@@ -3,7 +3,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { DetectorResult, FileSignature } from "@devlauncher/shared";
+import type {
+  DetectorResult,
+  FileSignature,
+  ProjectType,
+  RunMyRepoJson,
+  SuggestedLaunchProfile,
+} from "@devlauncher/shared";
+import { runmyrepoJsonSchema } from "@devlauncher/shared";
 import {
   analyzeReadmeNodeLibraryCrosscheck,
   detectors,
@@ -407,6 +414,28 @@ const NESTED_SCAN_SKIP = new Set([
 ]);
 
 const MAX_NEST_SCAN_DEPTH = 4;
+const PROJECT_CONFIG_FILES = [".runmyrepo.json", ".devlauncher.json"] as const;
+const PROJECT_TYPES = new Set<ProjectType>([
+  "node_web_app",
+  "node_api",
+  "flutter_app",
+  "python_web_app",
+  "python_web_ui",
+  "dotnet_web_app",
+  "dotnet_desktop_app",
+  "java_web_app",
+  "java_api",
+  "go_web_app",
+  "go_cli",
+  "rust_web_app",
+  "rust_cli",
+  "docker_compose",
+  "ruby_web_app",
+  "php_web_app",
+  "generic_desktop_app",
+  "docs_playbook",
+  "unknown",
+]);
 const NESTED_EXAMPLE_SEGMENTS = new Set([
   "example",
   "examples",
@@ -576,6 +605,87 @@ function collectNestedStrongRoots(repoRoot: string): string[] {
 
 export type ResolvedDetection = { projectPath: string; result: DetectorResult };
 
+function readProjectConfig(repoRoot: string): RunMyRepoJson | null {
+  for (const fileName of PROJECT_CONFIG_FILES) {
+    const fullPath = path.join(repoRoot, fileName);
+    try {
+      if (!fs.existsSync(fullPath)) continue;
+      const parsed = runmyrepoJsonSchema.safeParse(
+        JSON.parse(fs.readFileSync(fullPath, "utf8")),
+      );
+      if (parsed.success) return parsed.data;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function resolveSafeSubdirectory(root: string, subdirectory: string): string | null {
+  const trimmed = subdirectory.trim();
+  if (!trimmed || path.isAbsolute(trimmed)) return null;
+  const normalizedSub = path.normalize(trimmed).replace(/^[/\\]+/, "");
+  if (
+    normalizedSub === ".." ||
+    normalizedSub.startsWith(`..${path.sep}`) ||
+    normalizedSub.includes(`${path.sep}..${path.sep}`)
+  ) {
+    return null;
+  }
+  const joined = path.normalize(path.join(root, normalizedSub));
+  const relative = path.relative(root, joined);
+  if (relative === ".." || relative.startsWith(`..${path.sep}`)) return null;
+  return joined;
+}
+
+function applyProjectConfig(
+  result: DetectorResult,
+  config: RunMyRepoJson | null,
+): DetectorResult {
+  if (!config) return result;
+  const launch = config.launch;
+  const configuredType = config.type;
+  const profile: SuggestedLaunchProfile | null =
+    launch?.command || launch?.exePath
+      ? {
+          name: "Configured launch",
+          kind: launch.exePath ? "exe" : "command",
+          command: launch.command ?? null,
+          args: launch.args ?? [],
+          exePath: launch.exePath ?? null,
+          workingDirectory: launch.workingDirectory ?? ".",
+          env: launch.env ?? {},
+          expectedPorts: launch.expectedPorts ?? [],
+          expectedUrls: launch.expectedUrls ?? [],
+          isDefault: true,
+        }
+      : null;
+
+  return {
+    ...result,
+    type:
+      configuredType && PROJECT_TYPES.has(configuredType as ProjectType)
+        ? (configuredType as ProjectType)
+        : result.type,
+    framework:
+      typeof config.framework === "string" ? config.framework : result.framework,
+    suggestedLaunchProfiles: profile
+      ? [
+          profile,
+          ...(result.suggestedLaunchProfiles ?? []).map((p) => ({
+            ...p,
+            isDefault: false,
+          })),
+        ]
+      : result.suggestedLaunchProfiles,
+    metadata: {
+      ...result.metadata,
+      ...(config.name ? { configuredName: config.name } : {}),
+      projectConfig: true,
+    },
+  };
+}
+
 /**
  * After clone, pick the best runnable folder: optional GitHub tree subdirectory first
  * (when that path detects as a project, use it — do not lose to the monorepo root score),
@@ -587,16 +697,41 @@ export async function resolveBestDetectionTarget(
 ): Promise<ResolvedDetection | null> {
   const rootNorm = path.normalize(repoRoot).replace(/[/\\]+$/, "");
   if (!fs.existsSync(rootNorm)) return null;
+  const projectConfig = readProjectConfig(rootNorm);
 
   const preferred = options?.preferredSubdirectory?.trim();
   if (preferred) {
-    const sub = path.normalize(preferred).replace(/^[/\\]+/, "");
-    const joined = path.join(rootNorm, sub);
-    if (fs.existsSync(joined) && fs.statSync(joined).isDirectory()) {
+    const joined = resolveSafeSubdirectory(rootNorm, preferred);
+    if (joined && fs.existsSync(joined) && fs.statSync(joined).isDirectory()) {
       const normalizedJoined = path.normalize(joined);
       const preferredDetect = await detect(normalizedJoined);
       if (preferredDetect) {
-        return { projectPath: normalizedJoined, result: preferredDetect };
+        return {
+          projectPath: normalizedJoined,
+          result: applyProjectConfig(preferredDetect, projectConfig),
+        };
+      }
+    }
+  }
+
+  const configuredSubdirectory =
+    projectConfig?.projectRoot ?? projectConfig?.preferredSubdirectory;
+  if (configuredSubdirectory) {
+    const configuredPath = resolveSafeSubdirectory(
+      rootNorm,
+      configuredSubdirectory,
+    );
+    if (
+      configuredPath &&
+      fs.existsSync(configuredPath) &&
+      fs.statSync(configuredPath).isDirectory()
+    ) {
+      const configuredDetect = await detect(configuredPath);
+      if (configuredDetect) {
+        return {
+          projectPath: path.normalize(configuredPath),
+          result: applyProjectConfig(configuredDetect, projectConfig),
+        };
       }
     }
   }
@@ -629,7 +764,10 @@ export async function resolveBestDetectionTarget(
   ) {
     const rootResult = await detect(rootNorm);
     if (rootResult) {
-      return { projectPath: rootNorm, result: rootResult };
+      return {
+        projectPath: rootNorm,
+        result: applyProjectConfig(rootResult, projectConfig),
+      };
     }
   }
 
@@ -639,9 +777,14 @@ export async function resolveBestDetectionTarget(
       isRunnablePythonSurface(rootResult) &&
       isNestedNodeImplementation(best.result, rootNorm, best.projectPath)
     ) {
-      return { projectPath: rootNorm, result: rootResult };
+      return {
+        projectPath: rootNorm,
+        result: applyProjectConfig(rootResult, projectConfig),
+      };
     }
   }
 
-  return best;
+  return best
+    ? { ...best, result: applyProjectConfig(best.result, projectConfig) }
+    : best;
 }

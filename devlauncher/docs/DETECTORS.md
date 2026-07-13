@@ -1,8 +1,8 @@
 # Project detection reference
 
-> **Canonical copy:** this file lives in the repo at `devlauncher/docs/DETECTORS.md`. Update it whenever detection or scan behavior changes.
+> **Canonical copy:** this file lives in the repo at `docs/DETECTORS.md`. Update it whenever detection or scan behavior changes.
 
-How RunMyRepo (DevLauncher) decides that a folder is a project root, which detector runs, and which `ProjectType` values are produced.
+How runmyrepo decides that a folder is a project root, which detector runs, and which `ProjectType` values are produced.
 
 Types are defined in `packages/shared/src/models/project.ts`. Detectors live in `packages/detectors/src/`. Root detection and signatures are built in `apps/desktop/src/main/services/detector-service.ts`.
 
@@ -228,6 +228,7 @@ then the match is treated as a **library-style** workflow: **`analyzeReadmeNodeL
 ## Clone / GitHub URL targeting
 
 - **Tree URLs** (`/tree/<branch>/path/to/subdir`) populate `GitHubRepoRef.subdirectory`. **Preview** (`clone:preview`) lists files under that subdirectory; **clone** runs **`resolveBestDetectionTarget`** with `preferredSubdirectory` so the catalog **`path`** is the app folder and **`rootPath`** stays the repository root. **`git pull`** uses **`rootPath`** so nested targets still update.
+- **Repo config** (`.runmyrepo.json`, with legacy `.devlauncher.json` also accepted) may set `projectRoot` / `preferredSubdirectory` to pin the runnable folder inside a larger repository. It may also provide a launch override so desktop apps or unusual projects do not inherit incorrect web-port assumptions from generic detection.
 
 ---
 

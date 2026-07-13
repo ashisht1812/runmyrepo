@@ -4,9 +4,37 @@ import {
   detectAgentHosts,
   previewAgentRepo,
 } from "../services/agent-environment-service.js";
+import {
+  getAgentTrust,
+  setAgentTrust,
+} from "../services/agent-trust-service.js";
+import {
+  applyAgentSetup,
+  verifyAgentSetup,
+} from "../services/agent-readiness-service.js";
 
 export function registerAgentIpc(): void {
   ipcMain.handle("agent:detectHosts", () => detectAgentHosts());
+
+  ipcMain.handle("agent:getTrust", (_event, projectId: string) =>
+    getAgentTrust(projectId),
+  );
+
+  ipcMain.handle(
+    "agent:setTrust",
+    (_event, projectId: string, trusted: boolean) =>
+      setAgentTrust(projectId, trusted),
+  );
+
+  ipcMain.handle("agent:verify", (_event, projectId: string) =>
+    verifyAgentSetup(projectId),
+  );
+
+  ipcMain.handle(
+    "agent:apply",
+    (_event, projectId: string, mode: "preview" | "safe" | "trusted") =>
+      applyAgentSetup(projectId, mode),
+  );
 
   ipcMain.handle("agent:previewRepo", async (_event, url: string) => {
     try {

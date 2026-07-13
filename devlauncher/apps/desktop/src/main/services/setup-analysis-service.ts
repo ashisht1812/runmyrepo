@@ -16,7 +16,7 @@ import { getCached, setCache, invalidateByType } from "./cache-service.js";
 import { contentHashProject } from "../infra/hash-project.js";
 
 /** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
-const SETUP_PLAN_LOGIC_REVISION = "2026-06-agent-setup-v1";
+const SETUP_PLAN_LOGIC_REVISION = "2026-06-agent-setup-v4";
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,

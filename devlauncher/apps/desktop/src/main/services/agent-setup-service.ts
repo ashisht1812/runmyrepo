@@ -7,9 +7,11 @@ import type {
   AgentInstallable,
   AgentInstallableKind,
   AgentInstallScope,
+  AgentReadiness,
   AgentRiskFlag,
   AgentRiskSeverity,
   AgentSetupSummary,
+  TrustLevel,
 } from "@devlauncher/shared";
 
 const SKIP_DIRS = new Set([
@@ -166,6 +168,50 @@ function parseFrontmatter(text: string): Record<string, string> {
     result[m[1].toLowerCase()] = m[2].replace(/^["']|["']$/g, "").trim();
   }
   return result;
+}
+
+/** Frontmatter body (between the leading `---` fences), or "" when absent. */
+function frontmatterBody(text: string): string {
+  if (!text.startsWith("---")) return "";
+  const end = text.indexOf("\n---", 3);
+  return end < 0 ? "" : text.slice(3, end);
+}
+
+function splitToolList(raw: string): string[] {
+  return raw
+    .replace(/^\[|\]$/g, "")
+    .split(/[,\n]/)
+    .map((t) => t.trim().replace(/^["']|["']$/g, ""))
+    .filter(Boolean);
+}
+
+/**
+ * Parse `allowed-tools` / `allowed_tools` from SKILL.md frontmatter in any of:
+ *   allowed-tools: Read, Write        (inline CSV)
+ *   allowed-tools: [Read, Write]      (inline array)
+ *   allowed-tools:\n  - Read\n  - Write  (block list)
+ */
+function parseAllowedTools(text: string): string[] | undefined {
+  const body = frontmatterBody(text);
+  if (!body) return undefined;
+  const lines = body.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i]!.match(/^(allowed[-_]tools):\s*(.*)$/i);
+    if (!m) continue;
+    const inline = m[2].trim();
+    if (inline) {
+      const tools = splitToolList(inline);
+      return tools.length ? tools : undefined;
+    }
+    const items: string[] = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const item = lines[j]!.match(/^\s*-\s+(.+)\s*$/);
+      if (!item) break;
+      items.push(item[1].trim().replace(/^["']|["']$/g, ""));
+    }
+    return items.length ? items : undefined;
+  }
+  return undefined;
 }
 
 function fallbackName(relPath: string, kind: AgentInstallableKind): string {
@@ -331,6 +377,7 @@ export function analyzeAgentSetupFiles(
   const riskFlags: AgentRiskFlag[] = [];
   const hash = crypto.createHash("sha256");
   const scannedFiles: string[] = [];
+  const allRelPaths = files.map((f) => f.relPath);
 
   for (const file of files.sort((a, b) => a.relPath.localeCompare(b.relPath))) {
     scannedFiles.push(file.relPath);
@@ -360,6 +407,14 @@ export function analyzeAgentSetupFiles(
       ),
       activeCapability: isActiveCapability(kind),
       riskFlagIds: flags.map((f) => f.id),
+      trust: classifyTrust(
+        inferScope(file.relPath),
+        isActiveCapability(kind),
+        flags.map((f) => f.severity),
+      ),
+      license: frontmatter.license,
+      allowedTools: parseAllowedTools(file.content),
+      resources: detectResources(file.relPath, kind, allRelPaths),
     });
   }
 
@@ -371,12 +426,70 @@ export function analyzeAgentSetupFiles(
     ),
   ).sort();
 
+  const trustBreakdown: Record<TrustLevel, number> = {
+    safe: 0,
+    review: 0,
+    elevated: 0,
+    blocked: 0,
+  };
+  for (const i of installables) trustBreakdown[i.trust]++;
+
   return {
     hasAgentSetup: installables.length > 0,
     hosts,
     installables,
     riskFlags,
     scannedFiles,
+    readiness: computeReadiness(trustBreakdown),
+    trustBreakdown,
     fingerprint: hash.digest("hex"),
   };
+}
+
+const RESOURCE_CATEGORIES = ["scripts", "references", "examples", "assets"];
+
+/** Related resource categories present alongside a skill (scripts/references/examples/assets). */
+function detectResources(
+  relPath: string,
+  kind: AgentInstallableKind,
+  allRelPaths: string[],
+): string[] | undefined {
+  if (kind !== "skill") return undefined;
+  const dir = path.dirname(relPath).split(path.sep).join("/");
+  const prefix = dir === "." ? "" : `${dir}/`;
+  const found = new Set<string>();
+  for (const p of allRelPaths) {
+    if (prefix && !p.startsWith(prefix)) continue;
+    const rest = prefix ? p.slice(prefix.length) : p;
+    const seg = rest.split("/")[0];
+    if (seg && RESOURCE_CATEGORIES.includes(seg)) found.add(seg);
+  }
+  return found.size ? [...found].sort() : undefined;
+}
+
+/**
+ * Transparent trust heuristic from static signals only (no code execution).
+ * See TrustLevel docs. `elevated` is reserved for apply-time machine-level steps
+ * (global install / binary download), which static file detection cannot confirm.
+ */
+function classifyTrust(
+  scope: AgentInstallScope,
+  activeCapability: boolean,
+  severities: AgentRiskSeverity[],
+): TrustLevel {
+  if (severities.includes("high")) return "blocked";
+  if (scope === "user" || activeCapability || severities.includes("caution")) {
+    return "review";
+  }
+  return "safe";
+}
+
+/** Readiness follows the worst trust level present across installables. */
+function computeReadiness(
+  trustBreakdown: Record<TrustLevel, number>,
+): AgentReadiness {
+  if (trustBreakdown.blocked > 0) return "blocked";
+  if (trustBreakdown.review > 0 || trustBreakdown.elevated > 0)
+    return "needs-review";
+  return "ready";
 }

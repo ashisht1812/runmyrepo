@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Project, GitHubRepoRef, GitHubRepoMeta } from '@devlauncher/shared';
 import { isGitHubUrl, parseGitHubUrl } from '@devlauncher/shared/utils/github-url';
 import { getProjectDisplayName } from '../../lib/utils';
@@ -121,11 +121,13 @@ export function CommandPalette({
     };
   }, [open, input]);
 
-  const filteredProjects = !urlMode && input.trim()
-    ? projects.filter((p) =>
-        getProjectDisplayName(p).toLowerCase().includes(input.trim().toLowerCase())
-      )
-    : [];
+  const filteredProjects = useMemo(() => {
+    const trimmed = input.trim().toLowerCase();
+    if (urlMode || !trimmed) return [];
+    return projects.filter((p) =>
+      getProjectDisplayName(p).toLowerCase().includes(trimmed)
+    );
+  }, [input, projects, urlMode]);
 
   const optionCount = urlMode && repoRef
     ? existingCheck
@@ -186,7 +188,7 @@ export function CommandPalette({
         }
       }
     },
-    [urlMode, repoRef, existingCheck, clampedIndex, maxIndex, filteredProjects, onClose, onSelectProject, onOpenCloneFlow]
+    [urlMode, repoRef, repoMeta, existingCheck, clampedIndex, maxIndex, filteredProjects, onClose, onSelectProject, onOpenCloneFlow]
   );
 
   if (!open) return null;

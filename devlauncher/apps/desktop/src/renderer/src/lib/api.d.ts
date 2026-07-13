@@ -20,6 +20,9 @@ import type {
   RootCauseHint,
   AgentHostStatus,
   AgentRepoPreview,
+  AgentApplyResult,
+  AgentTrustPref,
+  AgentVerificationResult,
 } from "@devlauncher/shared";
 import type { AppSettings } from "@devlauncher/shared";
 
@@ -230,6 +233,13 @@ export interface DevLauncherApi {
   agent: {
     detectHosts: () => Promise<AgentHostStatus[]>;
     previewRepo: (url: string) => Promise<AgentRepoPreview>;
+    getTrust: (projectId: string) => Promise<AgentTrustPref>;
+    setTrust: (projectId: string, trusted: boolean) => Promise<AgentTrustPref>;
+    verify: (projectId: string) => Promise<AgentVerificationResult>;
+    apply: (
+      projectId: string,
+      mode: "preview" | "safe" | "trusted",
+    ) => Promise<AgentApplyResult>;
   };
   setup: {
     getPlan: (projectId: string) => Promise<SetupPlan | null>;

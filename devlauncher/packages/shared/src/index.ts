@@ -9,3 +9,4 @@ export * from "./utils/index.js";
 export * from "./data/prerequisite-instructions.js";
 export * from "./data/services-dictionary.js";
 export * from "./readme-run-command.js";
+export * from "./agent-apply.js";

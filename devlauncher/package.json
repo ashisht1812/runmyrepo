@@ -1,14 +1,35 @@
 {
-  "name": "devlauncher",
+  "name": "runmyrepo",
   "version": "0.1.0",
   "private": true,
   "description": "Personal project inventory for developers with launch intelligence",
+  "license": "MIT",
+  "author": "Ashish Thorat",
+  "homepage": "https://github.com/ashisht1812/runmyrepo#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ashisht1812/runmyrepo.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ashisht1812/runmyrepo/issues"
+  },
+  "keywords": [
+    "electron",
+    "developer-tools",
+    "project-launcher",
+    "github",
+    "local-development"
+  ],
   "scripts": {
     "start": "node scripts/run-desktop.js dev",
     "dev": "node scripts/run-desktop.js dev",
     "build": "node scripts/run-desktop.js build",
     "preview": "node scripts/run-desktop.js preview",
     "package": "node scripts/run-desktop.js package",
+    "package:dir": "node scripts/run-desktop.js package:dir",
+    "smoke": "node scripts/run-desktop.js auto-test",
+    "typecheck": "pnpm --filter @devlauncher/shared typecheck && pnpm --filter @devlauncher/detectors typecheck",
+    "test": "pnpm --filter @devlauncher/shared test",
     "validate:agents:legacy": "node tests/validation/tsx.js scripts/validate-agent-setup.mjs --mode manifest --manifest tests/validation/repos-launch-only-100.json --limit 100 --output tests/validation/agent-setup-legacy.json",
     "validate:agents:local": "node tests/validation/tsx.js scripts/validate-agent-setup.mjs --mode local --root tests/e2e-real/repos --limit 100 --output tests/validation/agent-setup-local.json",
     "validate:agents:claude-topic": "node tests/validation/tsx.js scripts/validate-agent-setup.mjs --mode topic --topic claude-skills --limit 100 --output tests/validation/agent-setup-claude-topic.json",

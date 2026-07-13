@@ -1,0 +1,22 @@
+# Normalize line endings: store text as LF in the repo, regardless of a
+# contributor's core.autocrlf setting. Prevents the CRLF/LF churn that
+# otherwise shows source files as "modified" on Windows checkouts.
+* text=auto eol=lf
+
+# Windows-specific scripts keep CRLF.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# Binary assets — never normalize.
+*.exe       binary
+*.blockmap  binary
+*.ico       binary
+*.png       binary
+*.jpg       binary
+*.jpeg      binary
+*.gif       binary
+*.webp      binary
+*.node      binary
+*.rar       binary
+*.zip       binary

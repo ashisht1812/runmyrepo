@@ -5,8 +5,9 @@ function pythonExecutable(): string {
   return process.platform === "win32" ? "python" : "python3";
 }
 
-/** Lightweight trace for detector inference — goes to Electron main stdout. */
+/** Lightweight trace for detector inference. Off unless DEVLAUNCHER_DEBUG_DETECT is set. */
 function trace(...args: unknown[]): void {
+  if (!process.env.DEVLAUNCHER_DEBUG_DETECT) return;
   try {
     // eslint-disable-next-line no-console
     console.log("[PY-DETECT]", ...args);

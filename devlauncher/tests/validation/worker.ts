@@ -338,7 +338,7 @@ function portFromHttpUrl(u: string): number | null {
 }
 
 function emitAndExit(result: WorkerRepoResult, exitCode: number): void {
-  console.log(`${workerResultPrefix}${JSON.stringify(result)}`);
+  console.info(`${workerResultPrefix}${JSON.stringify(result)}`);
   app.exit(exitCode);
 }
 

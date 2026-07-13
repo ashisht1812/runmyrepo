@@ -398,8 +398,9 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   }, [projectId]);
 
   // Refetch last session when running instance URL changes (e.g. Vite picked port 3005 instead of 3000) so "Last port" and session stay in sync
+  const firstReadyUrl = runningForProject?.readyUrls?.[0];
   useEffect(() => {
-    if (!projectId || !runningForProject?.readyUrls?.[0]) return;
+    if (!projectId || !firstReadyUrl) return;
     let cancelled = false;
     void window.devlauncher.launch.getLastSession(projectId).then((s) => {
       if (!cancelled && s) {
@@ -409,7 +410,7 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
     return () => {
       cancelled = true;
     };
-  }, [projectId, runningForProject?.readyUrls?.[0]]);
+  }, [projectId, firstReadyUrl]);
 
   useEffect(() => {
     if (!projectId) {
@@ -1340,8 +1341,11 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                 </div>
               )}
 
-              {showAgentSetupPanel && setupPlan?.agentSetup && (
-                <AgentSetupPanel agentSetup={setupPlan.agentSetup} />
+              {showAgentSetupPanel && setupPlan?.agentSetup && projectId && (
+                <AgentSetupPanel
+                  agentSetup={setupPlan.agentSetup}
+                  projectId={projectId}
+                />
               )}
 
               {/* Launch card: command + edit, Auto-detect port - Last known */}

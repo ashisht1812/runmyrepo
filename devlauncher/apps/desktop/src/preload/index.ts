@@ -250,6 +250,14 @@ const api = {
   agent: {
     detectHosts: () => ipcRenderer.invoke("agent:detectHosts"),
     previewRepo: (url: string) => ipcRenderer.invoke("agent:previewRepo", url),
+    getTrust: (projectId: string) =>
+      ipcRenderer.invoke("agent:getTrust", projectId),
+    setTrust: (projectId: string, trusted: boolean) =>
+      ipcRenderer.invoke("agent:setTrust", projectId, trusted),
+    verify: (projectId: string) =>
+      ipcRenderer.invoke("agent:verify", projectId),
+    apply: (projectId: string, mode: "preview" | "safe" | "trusted") =>
+      ipcRenderer.invoke("agent:apply", projectId, mode),
   },
   setup: {
     getPlan: (projectId: string) =>

@@ -1,0 +1,47 @@
+name: Bug report
+description: Report something that is broken or surprising
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping improve runmyrepo. Please avoid sharing secrets, tokens, or private repository details.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open...
+        2. Click...
+        3. See...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: runmyrepo version or commit
+      placeholder: 0.1.0 or commit SHA
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+  - type: input
+    id: project-type
+    attributes:
+      label: Project type
+      placeholder: Node/Vite, Python/FastAPI, Docker Compose, etc.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste only non-sensitive logs.
+      render: text

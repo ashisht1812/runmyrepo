@@ -2,11 +2,45 @@ import { useEffect, useState } from "react";
 import type {
   AgentHostStatus,
   AgentInstallable,
+  AgentReadiness,
   AgentRepoPreview,
   AgentRiskFlag,
   AgentRiskSeverity,
   AgentSetupSummary,
+  AgentVerificationResult,
+  TrustLevel,
 } from "@devlauncher/shared";
+import { planAgentApply } from "@devlauncher/shared";
+
+const TRUST_STYLES: Record<TrustLevel, string> = {
+  safe: "bg-[rgb(var(--color-success))]/15 text-[rgb(var(--color-success))]",
+  review: "bg-[#f59e0b]/15 text-[#f59e0b]",
+  elevated: "bg-[#f59e0b]/20 text-[#f59e0b]",
+  blocked:
+    "bg-[rgb(var(--color-danger))]/15 text-[rgb(var(--color-danger))]",
+};
+
+const TRUST_ORDER: TrustLevel[] = ["safe", "review", "elevated", "blocked"];
+
+const READINESS_BADGE: Record<
+  AgentReadiness,
+  { label: string; className: string }
+> = {
+  ready: {
+    label: "Ready",
+    className:
+      "bg-[rgb(var(--color-success))]/20 text-[rgb(var(--color-success))]",
+  },
+  "needs-review": {
+    label: "Needs review",
+    className: "bg-[#f59e0b]/15 text-[#f59e0b]",
+  },
+  blocked: {
+    label: "Blocked",
+    className:
+      "bg-[rgb(var(--color-danger))]/15 text-[rgb(var(--color-danger))]",
+  },
+};
 
 const HOST_LABELS: Record<string, string> = {
   claude: "Claude",
@@ -77,8 +111,10 @@ function categorizedInstallables(installables: AgentInstallable[]) {
 
 export function AgentSetupPanel({
   agentSetup,
+  projectId,
 }: {
   agentSetup: AgentSetupSummary;
+  projectId: string;
 }) {
   const [hosts, setHosts] = useState<AgentHostStatus[]>([]);
   const [hostsOpen, setHostsOpen] = useState(false);
@@ -86,18 +122,34 @@ export function AgentSetupPanel({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [repoPreview, setRepoPreview] = useState<AgentRepoPreview | null>(null);
+  const [trusted, setTrusted] = useState(false);
+  const [verification, setVerification] =
+    useState<AgentVerificationResult | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [appliedNote, setAppliedNote] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     void window.devlauncher.agent.detectHosts().then((result) => {
       if (!cancelled) setHosts(result);
     });
+    void window.devlauncher.agent.getTrust(projectId).then((pref) => {
+      if (!cancelled) setTrusted(pref.trusted);
+    });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [projectId]);
 
   if (!agentSetup.hasAgentSetup) return null;
+
+  // What the apply flow would do for this repo given the current trust decision.
+  const applyPlan = planAgentApply(
+    agentSetup,
+    trusted ? "trusted" : "safe",
+    trusted,
+  );
 
   const counts = riskCounts(agentSetup.riskFlags);
   const missingRequiredHosts = agentSetup.hosts
@@ -126,7 +178,12 @@ export function AgentSetupPanel({
             skills, commands, hooks, or MCP tooling.
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span
+            className={`rounded px-2 py-0.5 text-[11px] font-semibold ${READINESS_BADGE[agentSetup.readiness].className}`}
+          >
+            {READINESS_BADGE[agentSetup.readiness].label}
+          </span>
           {(agentSetup.hosts.length > 0 ? agentSetup.hosts : ["unknown"]).map(
             (host) => (
               <span
@@ -198,6 +255,138 @@ export function AgentSetupPanel({
         </div>
       </div>
 
+      <div className="mt-3">
+        <p className="text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+          Setup plan by trust level
+        </p>
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {TRUST_ORDER.filter((t) => agentSetup.trustBreakdown[t] > 0).map(
+            (t) => (
+              <span
+                key={t}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium ${TRUST_STYLES[t]}`}
+              >
+                {t}: {agentSetup.trustBreakdown[t]}
+              </span>
+            ),
+          )}
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const next = !trusted;
+              const pref = await window.devlauncher.agent.setTrust(
+                projectId,
+                next,
+              );
+              setTrusted(pref.trusted);
+            }}
+            className={`rounded-[var(--radius-sm)] border px-2.5 py-1 text-[11px] font-medium ${
+              trusted
+                ? "border-[rgb(var(--color-success))]/40 bg-[rgb(var(--color-success))]/10 text-[rgb(var(--color-success))]"
+                : "border-[rgb(var(--color-border))] text-[rgb(var(--color-text-secondary))]"
+            }`}
+          >
+            {trusted ? "Repo trusted ✓" : "Mark repo trusted"}
+          </button>
+          <p className="text-[10px] text-[rgb(var(--color-text-tertiary))]">
+            Apply copies skills/agents/commands into your local agent host
+            (e.g. ~/.claude/skills). Trusting also includes review steps. MCP,
+            hooks, and elevated/blocked are never auto-installed.
+          </p>
+        </div>
+        <p className="mt-2 text-[10px] text-[rgb(var(--color-text-tertiary))]">
+          {trusted ? "Trusted auto-setup" : "Safe auto-apply"}:{" "}
+          {applyPlan.autoApplyIds.length} auto ·{" "}
+          {applyPlan.requiresApprovalIds.length} need approval ·{" "}
+          {applyPlan.stopIds.length} stop (elevated/blocked)
+        </p>
+
+        <div className="mt-2">
+          <button
+            type="button"
+            disabled={verifying}
+            onClick={async () => {
+              setVerifying(true);
+              try {
+                setVerification(
+                  await window.devlauncher.agent.verify(projectId),
+                );
+              } finally {
+                setVerifying(false);
+              }
+            }}
+            className="rounded-[var(--radius-sm)] border border-[rgb(var(--color-border))] px-2.5 py-1 text-[11px] font-medium text-[rgb(var(--color-text-secondary))] disabled:opacity-50"
+          >
+            {verifying ? "Verifying..." : "Verify setup"}
+          </button>
+          <button
+            type="button"
+            disabled={applying || applyPlan.autoApplyIds.length === 0}
+            onClick={async () => {
+              setApplying(true);
+              setAppliedNote(null);
+              try {
+                const result = await window.devlauncher.agent.apply(
+                  projectId,
+                  trusted ? "trusted" : "safe",
+                );
+                setVerification(result.verification);
+                setAppliedNote(
+                  `Applied ${result.appliedIds.length} (${result.mode}) · ${result.stopIds.length} stopped${result.recorded ? " · recorded" : ""}`,
+                );
+              } finally {
+                setApplying(false);
+              }
+            }}
+            className="ml-2 rounded-[var(--radius-sm)] bg-[rgb(var(--color-primary))] px-2.5 py-1 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {applying
+              ? "Applying..."
+              : trusted
+                ? "Run trusted auto-setup"
+                : "Apply safe steps"}
+          </button>
+          {appliedNote && (
+            <span className="ml-2 text-[10px] text-[rgb(var(--color-text-tertiary))]">
+              {appliedNote}
+            </span>
+          )}
+          {verification && (
+            <div className="mt-2 space-y-1">
+              {verification.checks.length === 0 && (
+                <p className="text-[11px] text-[rgb(var(--color-text-tertiary))]">
+                  Nothing to verify.
+                </p>
+              )}
+              {verification.checks.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-start gap-2 text-[11px]"
+                >
+                  <span
+                    className={
+                      c.status === "pass"
+                        ? "text-[rgb(var(--color-success))]"
+                        : c.status === "warn"
+                          ? "text-[#f59e0b]"
+                          : "text-[rgb(var(--color-danger))]"
+                    }
+                  >
+                    {c.status === "pass" ? "✓" : c.status === "warn" ? "!" : "✕"}
+                  </span>
+                  <span className="text-[rgb(var(--color-text-secondary))]">
+                    {c.label}
+                    {c.detail ? ` — ${c.detail}` : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="mt-3 space-y-2">
         {categorizedInstallables(agentSetup.installables).map((category) => (
           <div key={category.id}>
@@ -230,6 +419,24 @@ export function AgentSetupPanel({
                         {item.description}
                       </p>
                     )}
+                    {item.allowedTools && item.allowedTools.length > 0 && (
+                      <p className="mt-1 text-[10px] text-[rgb(var(--color-text-tertiary))]">
+                        <span className="font-medium">Allowed tools:</span>{" "}
+                        {item.allowedTools.join(", ")}
+                      </p>
+                    )}
+                    {item.license && (
+                      <p className="mt-0.5 text-[10px] text-[rgb(var(--color-text-tertiary))]">
+                        <span className="font-medium">License:</span>{" "}
+                        {item.license}
+                      </p>
+                    )}
+                    {item.resources && item.resources.length > 0 && (
+                      <p className="mt-0.5 text-[10px] text-[rgb(var(--color-text-tertiary))]">
+                        <span className="font-medium">Resources:</span>{" "}
+                        {item.resources.join(", ")}
+                      </p>
+                    )}
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="mb-1 text-[10px] font-medium text-[rgb(var(--color-text-tertiary))]">
@@ -237,6 +444,11 @@ export function AgentSetupPanel({
                     </p>
                     <span className="rounded px-1.5 py-0.5 text-[10px] font-medium bg-[rgb(var(--color-border))]/30 text-[rgb(var(--color-text-secondary))]">
                       {HOST_LABELS[item.host] ?? item.host}
+                    </span>
+                    <span
+                      className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${TRUST_STYLES[item.trust]}`}
+                    >
+                      {item.trust}
                     </span>
                     <p className="mt-1 text-[10px] text-[rgb(var(--color-text-tertiary))]">
                       {item.scope} · {item.installabilityConfidence}
