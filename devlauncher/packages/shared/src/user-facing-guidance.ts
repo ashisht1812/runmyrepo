@@ -6,11 +6,36 @@ import type { RootCauseHint } from "./log-root-cause.js";
  */
 
 export const RUNMYREPO_NOT_AT_FAULT =
-  "This usually reflects the repository's requirements or your machine — not a defect in RunMyRepo itself.";
+  "Usually this is about the repo or your machine — not RunMyRepo.";
 
 /** True if this string was already passed through our enrich helpers. */
 export function alreadyHasGuidanceFooter(text: string): boolean {
   return text.includes(RUNMYREPO_NOT_AT_FAULT);
+}
+
+/**
+ * Split an (possibly enriched, possibly raw) error into a short plain headline
+ * and the rest for a collapsed "details" view. Keeps failure UI simple: one
+ * calm sentence first, technical text on demand.
+ */
+export function simplifyErrorForDisplay(
+  message: string,
+  maxHeadline = 160,
+): { headline: string; details: string } {
+  const plain = (message ?? "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .trim();
+  const brk = plain.indexOf("\n\n");
+  let headline = (brk >= 0 ? plain.slice(0, brk) : plain)
+    .replace(/\s+/g, " ")
+    .trim();
+  let details = brk >= 0 ? plain.slice(brk).trim() : "";
+  if (headline.length > maxHeadline) {
+    details = details ? `${headline}\n\n${details}` : headline;
+    headline = `${headline.slice(0, maxHeadline)}…`;
+  }
+  return { headline, details };
 }
 
 /** Use before showLaunchError / toasts: idempotent wrapper for any error string. */

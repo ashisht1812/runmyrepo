@@ -7,7 +7,10 @@ import type {
   GitHubRepoMeta,
   HealthCheckIssue,
 } from "@devlauncher/shared";
-import { shortCrashExitHint } from "@devlauncher/shared";
+import {
+  shortCrashExitHint,
+  simplifyErrorForDisplay,
+} from "@devlauncher/shared";
 import { Layout } from "./components/layout/Layout";
 import { HomePage } from "./pages/HomePage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -441,16 +444,18 @@ function LaunchErrorToast({
   message: string;
   onDismiss: () => void;
 }) {
-  const normalizedMessage = useMemo(() => {
-    return message
-      .replace(/\*\*([^*]+)\*\*/g, "$1")
-      .replace(/`([^`]+)`/g, "$1");
-  }, [message]);
+  const [showDetails, setShowDetails] = useState(false);
+  // Simple first: one short plain sentence up front, the rest behind "Show details".
+  const { headline, details } = useMemo(
+    () => simplifyErrorForDisplay(message),
+    [message],
+  );
 
   useEffect(() => {
+    if (showDetails) return; // reading details — don't yank the toast away
     const t = setTimeout(onDismiss, 22_000);
     return () => clearTimeout(t);
-  }, [onDismiss]);
+  }, [onDismiss, showDetails]);
   return (
     <div
       className="fixed bottom-4 right-4 z-[9999] max-w-lg rounded-[var(--radius-lg)] border border-[rgb(var(--color-warning))]/60 bg-[rgb(var(--color-surface))] px-4 py-3 shadow-2xl"
@@ -459,16 +464,32 @@ function LaunchErrorToast({
       <p className="text-[13px] font-medium text-[rgb(var(--color-text))]">
         Couldn't start app
       </p>
-      <p className="mt-1 max-h-[min(70vh,28rem)] overflow-y-auto whitespace-pre-wrap break-words text-left text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))]">
-        {normalizedMessage}
+      <p className="mt-1 break-words text-left text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))]">
+        {headline}
       </p>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className="mt-3 rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
-      >
-        Dismiss
-      </button>
+      {showDetails && details && (
+        <p className="mt-2 max-h-[min(50vh,20rem)] overflow-y-auto whitespace-pre-wrap break-words text-left text-[12px] leading-relaxed text-[rgb(var(--color-text-secondary))]">
+          {details}
+        </p>
+      )}
+      <div className="mt-3 flex gap-2">
+        {details && (
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+          >
+            {showDetails ? "Hide details" : "Show details"}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="rounded-[var(--radius-md)] border border-[rgb(var(--color-border))] px-3 py-1.5 text-[12px] font-medium text-[rgb(var(--color-text))] hover:bg-white/5"
+        >
+          Dismiss
+        </button>
+      </div>
     </div>
   );
 }

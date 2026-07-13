@@ -16,6 +16,7 @@ import {
   ensureUserFacingError,
   explainDotnetRestoreFailure,
   RUNMYREPO_NOT_AT_FAULT,
+  simplifyErrorForDisplay,
 } from '@devlauncher/shared';
 import { getPrerequisiteInstruction } from '@devlauncher/shared/data/prerequisite-instructions';
 import { showLaunchError } from '../../lib/launch-error-toast';
@@ -314,9 +315,13 @@ function getInstallErrorGuidance(
   }
 
   if (retryCount < 1) {
+    // Keep the first failure calm: short headline, technical rest in detail.
+    const simple = simplifyErrorForDisplay(
+      errorMessage.split(RUNMYREPO_NOT_AT_FAULT)[0].trim(),
+    );
     return {
-      headline: errorMessage,
-      detail: '',
+      headline: simple.headline,
+      detail: simple.details,
       manualCommand: installCmdLine,
       showManual: false,
     };
@@ -1634,10 +1639,20 @@ export function CloneFlowView({
                           <p className="text-[12px] font-medium text-[rgb(var(--color-danger))]">
                             {guidance.headline}
                           </p>
-                          {guidance.detail && (
+                          {guidance.detail && guidance.detail.length <= 280 && (
                             <p className="text-[11px] text-[rgb(var(--color-text-secondary))]">
                               {guidance.detail}
                             </p>
+                          )}
+                          {guidance.detail && guidance.detail.length > 280 && (
+                            <details>
+                              <summary className="cursor-pointer text-[11px] font-medium text-[rgb(var(--color-text-tertiary))]">
+                                Show technical details
+                              </summary>
+                              <p className="mt-1 max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-[11px] text-[rgb(var(--color-text-secondary))]">
+                                {guidance.detail}
+                              </p>
+                            </details>
                           )}
                           {showDotnetSetupHelp && dotnetInstruction && dotnetPrereqStep && setupPlan && (
                             <div className="pt-1">
