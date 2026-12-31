@@ -3180,7 +3180,10 @@ function checkProjectDependencies(
       label: "Go modules (go.mod)",
       status: ready ? "pass" : "fail",
       actionType: "auto",
-      installCommand: "go mod download",
+      // Without go.sum, only `all` records every checksum that `go run` needs.
+      installCommand: fs.existsSync(path.join(projectPath, "go.sum"))
+        ? "go mod download"
+        : "go mod download all",
       workingDirectory: ".",
       packageManager: "go",
       description: ready
