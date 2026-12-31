@@ -7,6 +7,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
 import { detectPlaceholderPage, isServerUp } from "../../apps/desktop/src/main/services/launch-probe.js";
+import { withoutEditedProfiles } from "../../apps/desktop/src/main/services/readme-launch-merge.js";
 import { resolveBestDetectionTarget } from "../../apps/desktop/src/main/services/detector-service.js";
 
 function mkdirp(p: string): void {
@@ -272,6 +273,36 @@ function testProjectDeleteCoversEveryLinkedTable(): Promise<void> {
   return Promise.resolve();
 }
 
+function testRescanKeepsEditedLaunchProfiles(): Promise<void> {
+  const profile = (name: string, isDefault: boolean) => ({
+    projectId: "p1",
+    name,
+    kind: "command" as const,
+    command: "npm",
+    args: ["run", name],
+    exePath: null,
+    workingDirectory: ".",
+    env: {},
+    expectedPorts: [],
+    expectedUrls: [],
+    isDefault,
+    source: "detected" as const,
+  });
+  const detected = [profile("dev", true), profile("start", false)];
+
+  assert.deepEqual(withoutEditedProfiles(detected, []), detected);
+  assert.deepEqual(
+    withoutEditedProfiles(detected, [{ name: "dev", isDefault: true }]),
+    [profile("start", false)],
+  );
+  // A default the user did not edit is still the default.
+  assert.deepEqual(
+    withoutEditedProfiles(detected, [{ name: "start", isDefault: false }]),
+    [profile("dev", true)],
+  );
+  return Promise.resolve();
+}
+
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "classifier: framework workspace roots stay monorepo",
@@ -304,6 +335,10 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "inventory: deleting projects clears every linked table",
     fn: testProjectDeleteCoversEveryLinkedTable,
+  },
+  {
+    name: "rescan: launch commands the user edited are kept",
+    fn: testRescanKeepsEditedLaunchProfiles,
   },
 ];
 

@@ -196,6 +196,18 @@ function buildReadmeInserts(
 }
 
 /** README-derived launch profiles are merged in; top README command becomes the default profile when parseable. */
+/** Detected profiles minus those the user has edited; an edited default stays the only default. */
+export function withoutEditedProfiles(
+  detected: LaunchProfileInsert[],
+  edited: Pick<LaunchProfileInsert, "name" | "isDefault">[],
+): LaunchProfileInsert[] {
+  const editedNames = new Set(edited.map((p) => p.name));
+  const editedDefault = edited.some((p) => p.isDefault);
+  return detected
+    .filter((p) => !editedNames.has(p.name))
+    .map((p) => (editedDefault ? { ...p, isDefault: false } : p));
+}
+
 export function mergeReadmeLaunchProfileInserts(
   projectId: string,
   baseProfiles: LaunchProfileInsert[],
