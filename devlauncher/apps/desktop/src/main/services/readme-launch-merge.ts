@@ -93,6 +93,8 @@ function scoreReadmeLaunchInsert(p: LaunchProfileInsert): number {
   let s = 0;
   if (/\bdocker(?:\s+compose|\s+run)\b/.test(line)) s -= 120;
   if (/\bcompose\s+up\b/.test(line)) s -= 100;
+  // Production server that does not run on Windows; the detected dev command is better.
+  if (/\bgunicorn\b/.test(line)) s -= 100;
   if (/\b(?:npm|pnpm|yarn|bun)\s+run\s+dev\b/.test(line)) s += 85;
   if (/\b(?:npm|pnpm|yarn)\s+run\s+start\b/.test(line)) s += 12;
   if (/\bmvnw|spring-boot:run|gradlew.*bootrun\b/.test(line)) s += 75;

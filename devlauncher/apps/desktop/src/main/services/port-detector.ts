@@ -22,13 +22,13 @@ export const PORT_PATTERNS: RegExp[] = [
   /Home\s*\n\s*https?:\/\/localhost:(\d{2,5})/im,
   // Go servers: "Listening on :8080"
   /listening\s+on\s+:(\d{2,5})/i,
-  // "listening on port X" variations
-  /listening\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})/i,
-  /started\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})/i,
-  /ready\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})/i,
-  /running\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})/i,
-  /server\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})/i,
-  /serving\s+(?:on|at)\s+(?:port\s+)?:?(\d{2,5})/i,
+  // "listening on port X" variations (the end of each skips IP addresses: "started on 127.0.0.1")
+  /listening\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})\b(?!\.\d)/i,
+  /started\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})\b(?!\.\d)/i,
+  /ready\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})\b(?!\.\d)/i,
+  /running\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})\b(?!\.\d)/i,
+  /server\s+(?:on\s+)?(?:port\s+)?:?(\d{2,5})\b(?!\.\d)/i,
+  /serving\s+(?:on|at)\s+(?:port\s+)?:?(\d{2,5})\b(?!\.\d)/i,
   // Generic ":PORT" at end of a URL-like string
   /https?:\/\/[^:]+:(\d{2,5})\/?/i,
   // "port X" standalone (lowest confidence)

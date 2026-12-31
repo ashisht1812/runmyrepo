@@ -440,6 +440,8 @@ export const nodeDetector: Detector = async ({
   signature,
   readFile,
 }) => {
+  // Laravel ships a package.json for its assets, but the app itself is PHP.
+  if (signature.hasArtisan) return null;
   if (!signature.hasPackageJson) {
     const lockOnly =
       signature.hasPnpmLock ||

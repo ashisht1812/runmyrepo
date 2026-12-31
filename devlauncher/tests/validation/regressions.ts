@@ -8,8 +8,12 @@ import { spawnSync } from "node:child_process";
 import { analyzeAgentSetupFiles } from "../../apps/desktop/src/main/services/agent-setup-service.js";
 import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
 import { detectPlaceholderPage, isServerUp } from "../../apps/desktop/src/main/services/launch-probe.js";
-import { withoutEditedProfiles } from "../../apps/desktop/src/main/services/readme-launch-merge.js";
-import { resolveBestDetectionTarget } from "../../apps/desktop/src/main/services/detector-service.js";
+import { extractPort } from "../../apps/desktop/src/main/services/port-detector.js";
+import {
+  mergeReadmeLaunchProfileInserts,
+  withoutEditedProfiles,
+} from "../../apps/desktop/src/main/services/readme-launch-merge.js";
+import { detect, resolveBestDetectionTarget } from "../../apps/desktop/src/main/services/detector-service.js";
 
 function mkdirp(p: string): void {
   fs.mkdirSync(p, { recursive: true });
@@ -323,6 +327,47 @@ function testSkillWithDangerousScriptIsBlocked(): Promise<void> {
   return Promise.resolve();
 }
 
+async function testPortIsNotReadFromAnIpAddress(): Promise<void> {
+  assert.equal(extractPort("Uvicorn server started on 127.0.0.1:8501"), null);
+  assert.equal(extractPort("  URL: http://127.0.0.1:8501"), 8501);
+  assert.equal(extractPort("Listening on :8080"), 8080);
+  assert.equal(extractPort("server started on port 4000."), 4000);
+}
+
+async function testReadmeGunicornDoesNotReplaceDevServer(): Promise<void> {
+  const runserver = {
+    projectId: "p",
+    name: "runserver",
+    kind: "command" as const,
+    command: "python",
+    args: ["manage.py", "runserver"],
+    exePath: null,
+    workingDirectory: ".",
+    env: {},
+    expectedPorts: [8000],
+    expectedUrls: [],
+    isDefault: true,
+    source: "detected" as const,
+  };
+  const readme = { runCommand: "gunicorn --worker-tmp-dir /dev/shm mysite.wsgi" };
+  const merged = mergeReadmeLaunchProfileInserts("p", [runserver], readme as never);
+  assert.deepEqual(merged.filter((p) => p.isDefault).map((p) => p.name), ["runserver"]);
+}
+
+async function testLaravelIsDetectedAsPhp(): Promise<void> {
+  await withTempDir("rmr-laravel-", async (dir) => {
+    fs.writeFileSync(path.join(dir, "artisan"), "");
+    writeJson(path.join(dir, "composer.json"), { require: { "laravel/framework": "^13.0" } });
+    writeJson(path.join(dir, "package.json"), {
+      scripts: { dev: "vite" },
+      devDependencies: { vite: "^8.0.0" },
+    });
+    const result = await detect(dir);
+    assert.equal(result?.framework, "Laravel");
+    assert.equal(result?.suggestedLaunchProfiles[0]?.command, "php");
+  });
+}
+
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "classifier: framework workspace roots stay monorepo",
@@ -363,6 +408,18 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "agent setup: a skill is rated by its scripts too",
     fn: testSkillWithDangerousScriptIsBlocked,
+  },
+  {
+    name: "launch: a port is not read from an IP address",
+    fn: testPortIsNotReadFromAnIpAddress,
+  },
+  {
+    name: "readme: gunicorn does not replace the dev server",
+    fn: testReadmeGunicornDoesNotReplaceDevServer,
+  },
+  {
+    name: "detector: Laravel is PHP, not its Vite assets",
+    fn: testLaravelIsDetectedAsPhp,
   },
 ];
 
