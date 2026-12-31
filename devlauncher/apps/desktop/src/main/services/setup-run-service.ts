@@ -140,13 +140,6 @@ const INSTALL_HARD_TIMEOUT_MS = 15 * 60 * 1000;
 const INSTALL_IDLE_TIMEOUT_NODE_MS = 15 * 60 * 1000;
 const INSTALL_HARD_TIMEOUT_NODE_MS = 90 * 60 * 1000;
 
-interface PreLaunchStep {
-  id: string;
-  title: string;
-  command: string;
-  required: boolean;
-}
-
 function prependNodeBinToPath(basePath?: string): string {
   const nodeBinDir = getRealNodeBinDir();
   if (!nodeBinDir) return basePath ?? process.env.PATH ?? "";
@@ -1112,129 +1105,29 @@ function packageManagerRunnerPrefix(
   return packageManagerNpxPrefix(pmToolProjectRoot, pm);
 }
 
-async function existsAsync(filePath: string): Promise<boolean> {
-  try {
-    await fs.promises.access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function detectPrismaCommands(
+/**
+ * Generate the Prisma client after install (code only). Never touches the user's
+ * database: schema pushes can drop data, so those stay a manual step.
+ */
+async function generatePrismaClient(
   projectPath: string,
-): Promise<PreLaunchStep[]> {
-  const schemaPath = path.join(projectPath, "prisma", "schema.prisma");
-  const hasSchema = await existsAsync(schemaPath);
-  if (!hasSchema) return [];
-
-  const localPrisma = path.join(
-    projectPath,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "prisma.cmd" : "prisma",
-  );
-  const prismaCmd = (await existsAsync(localPrisma))
-    ? `"${localPrisma}"`
-    : "npx prisma";
-  const steps: PreLaunchStep[] = [
-    {
-      id: "prisma_generate",
-      title: "Generate Prisma client",
-      command: `${prismaCmd} generate`,
-      required: false,
-    },
-  ];
-  try {
-    const schema = await fs.promises.readFile(schemaPath, "utf-8");
-    if (/provider\s*=\s*"sqlite"/i.test(schema)) {
-      steps.push({
-        id: "prisma_db_push",
-        title: "Push Prisma schema",
-        command: `${prismaCmd} db push --accept-data-loss`,
-        required: false,
-      });
-    }
-  } catch {
-    // ignore
-  }
-  return steps;
-}
-
-async function detectDrizzleCommands(
-  projectPath: string,
-): Promise<PreLaunchStep[]> {
-  const hasConfigTs = await existsAsync(
-    path.join(projectPath, "drizzle.config.ts"),
-  );
-  const hasConfigJs = await existsAsync(
-    path.join(projectPath, "drizzle.config.js"),
-  );
-  if (!hasConfigTs && !hasConfigJs) return [];
-  return [
-    {
-      id: "drizzle_push",
-      title: "Push Drizzle schema",
-      command: "npx drizzle-kit push",
-      required: false,
-    },
-  ];
-}
-
-async function runPreLaunchDatabaseSteps(
-  projectPath: string,
-  sendProgress: (
-    message: string,
-    extra?: { count?: number; total?: number | null },
-  ) => void,
+  env: NodeJS.ProcessEnv,
+  logInstanceId: string,
+  sendProgress: (message: string) => void,
 ): Promise<void> {
-  const prisma = await detectPrismaCommands(projectPath);
-  const drizzle = await detectDrizzleCommands(projectPath);
-  const steps = [...prisma, ...drizzle];
-  if (steps.length === 0) return;
-  sendProgress("Setting up database...");
-  for (const step of steps) {
-    const parts = step.command.split(/\s+/);
-    const cmd = parts[0];
-    const args = parts.slice(1);
-    const preLaunchEnv = { ...process.env, PWD: projectPath };
-    await new Promise<void>((resolve, reject) => {
-      const child =
-        process.platform === "win32"
-          ? spawn(step.command, [], {
-              cwd: projectPath,
-              env: preLaunchEnv,
-              shell: true,
-              stdio: ["ignore", "pipe", "pipe"],
-            })
-          : spawn(cmd, args, {
-              cwd: projectPath,
-              env: preLaunchEnv,
-              shell: false,
-              stdio: ["ignore", "pipe", "pipe"],
-            });
-      let stderr = "";
-      child.stderr?.on("data", (chunk) => {
-        stderr += chunk.toString();
-      });
-      child.on("error", reject);
-      child.on("exit", (code) => {
-        if (code === 0) {
-          resolve();
-          return;
-        }
-        const errText =
-          stderr.split("\n").find((line) => line.trim()) ??
-          `${step.title} failed`;
-        if (step.required) reject(new Error(errText));
-        else {
-          logger.warn("Optional pre-launch step failed", step.id, errText);
-          resolve();
-        }
-      });
-    });
+  if (!fs.existsSync(path.join(projectPath, "prisma", "schema.prisma"))) return;
+  sendProgress("Generating Prisma client...");
+  // `npx` runs the project's own Prisma when it is installed.
+  const result = await runTrackedShellCommand(
+    "npx prisma generate",
+    projectPath,
+    env,
+    logInstanceId,
+    SUB_COMMAND_TIMEOUT_MS,
+  );
+  if (result.code !== 0) {
+    sendProgress("Prisma client was not generated. Run: npx prisma generate");
   }
-  sendProgress("Database ready");
 }
 
 export interface RunStepResult {
@@ -2208,12 +2101,12 @@ export async function runAutomatedStep(
             }
           }
           if (stepId === "dep_node") {
-            try {
-              await runPreLaunchDatabaseSteps(project.path, sendProgress);
-            } catch (e) {
-              logger.warn("Pre-launch database setup failed", e);
-              sendProgress("Database setup failed (app may still work)");
-            }
+            await generatePrismaClient(
+              project.path,
+              env,
+              logInstanceId,
+              sendProgress,
+            );
           }
           const installOutput = [stderr, stdout].filter(Boolean).join("\n");
           invalidateByKey(`setup:${projectId}`);
