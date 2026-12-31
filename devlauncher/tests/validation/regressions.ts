@@ -13,6 +13,7 @@ import {
   mergeReadmeLaunchProfileInserts,
   withoutEditedProfiles,
 } from "../../apps/desktop/src/main/services/readme-launch-merge.js";
+import { generateSecretValue } from "../../apps/desktop/src/main/services/setup-env-service.js";
 import { detect, resolveBestDetectionTarget } from "../../apps/desktop/src/main/services/detector-service.js";
 
 function mkdirp(p: string): void {
@@ -366,6 +367,9 @@ async function testLaravelIsDetectedAsPhp(): Promise<void> {
     assert.equal(result?.framework, "Laravel");
     assert.equal(result?.suggestedLaunchProfiles[0]?.command, "php");
   });
+  const appKey = generateSecretValue("APP_KEY");
+  assert.ok(appKey.startsWith("base64:"));
+  assert.equal(Buffer.from(appKey.slice(7), "base64").length, 32);
 }
 
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
@@ -418,7 +422,7 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
     fn: testReadmeGunicornDoesNotReplaceDevServer,
   },
   {
-    name: "detector: Laravel is PHP, not its Vite assets",
+    name: "laravel: runs as PHP with a valid APP_KEY",
     fn: testLaravelIsDetectedAsPhp,
   },
 ];

@@ -3491,7 +3491,7 @@ async function checkEnvConfig(
     if (current !== undefined && current !== "") {
       value = current;
       if (looksPlaceholderValue(current)) status = "missing";
-      else if (v.canAutoGenerate && /^[a-f0-9]{32,}$/i.test(current))
+      else if (v.canAutoGenerate && /^(?:[a-f0-9]{32,}|base64:.+)$/i.test(current))
         status = "generated";
       else if (v.status === "missing") status = "default_ok";
     }
