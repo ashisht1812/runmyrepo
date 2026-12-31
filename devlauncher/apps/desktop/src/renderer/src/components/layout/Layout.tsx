@@ -65,16 +65,17 @@ export function Layout({
   const effectiveSidebarHidden = demoMode || sidebarHidden;
   const hadProjectsRef = useRef<boolean | null>(null);
 
+  // On a narrow window the sidebar covers the page, so it only opens when the user asks.
   useEffect(() => {
     const prev = hadProjectsRef.current;
     hadProjectsRef.current = hasUserProjects;
     if (prev === null) {
-      setSidebarHidden(!hasUserProjects);
+      setSidebarHidden(!hasUserProjects || narrowLayout);
       return;
     }
-    if (!prev && hasUserProjects) setSidebarHidden(false);
+    if (!prev && hasUserProjects && !narrowLayout) setSidebarHidden(false);
     if (prev && !hasUserProjects) setSidebarHidden(true);
-  }, [hasUserProjects]);
+  }, [hasUserProjects, narrowLayout]);
 
   const handleSelectProject = useCallback(
     (id: string | null) => {
