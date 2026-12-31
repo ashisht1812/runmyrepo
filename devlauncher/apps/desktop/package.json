@@ -19,10 +19,10 @@
     "dev": "node node_modules/electron-vite/bin/electron-vite.js dev",
     "build": "node node_modules/electron-vite/bin/electron-vite.js build",
     "preview": "node node_modules/electron-vite/bin/electron-vite.js preview",
-    "package": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win",
-    "package:win": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win",
-    "package:mac": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --mac",
-    "package:dir": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win --dir",
+    "package": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win --publish never",
+    "package:win": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win --publish never",
+    "package:mac": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --mac --publish never",
+    "package:dir": "node node_modules/electron-vite/bin/electron-vite.js build && electron-builder --win --dir --publish never",
     "auto-test": "node node_modules/electron-vite/bin/electron-vite.js build && electron ./out/main/main/index.js --auto-test"
   },
   "dependencies": {
