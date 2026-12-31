@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
+import { detectPlaceholderPage, isServerUp } from "../../apps/desktop/src/main/services/launch-probe.js";
 import { resolveBestDetectionTarget } from "../../apps/desktop/src/main/services/detector-service.js";
 
 function mkdirp(p: string): void {
@@ -230,6 +233,23 @@ async function testPnpmIgnoreWorkspaceFlagAvoidsParentWorkspace(): Promise<void>
   });
 }
 
+async function testServerAnswering404IsRunning(): Promise<void> {
+  assert.equal(isServerUp(200), true);
+  assert.equal(isServerUp(404), true);
+  assert.equal(isServerUp(500), false);
+
+  const server = http.createServer((_req, res) => {
+    res.writeHead(404).end("Not Found");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    assert.match((await detectPlaceholderPage(port, "/", 2000)) ?? "", /no page at/);
+  } finally {
+    server.close();
+  }
+}
+
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "classifier: framework workspace roots stay monorepo",
@@ -254,6 +274,10 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "pnpm: --ignore-workspace avoids parent workspace capture",
     fn: testPnpmIgnoreWorkspaceFlagAvoidsParentWorkspace,
+  },
+  {
+    name: "launch: a server answering 404 counts as running",
+    fn: testServerAnswering404IsRunning,
   },
 ];
 
