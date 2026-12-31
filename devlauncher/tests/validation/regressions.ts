@@ -20,7 +20,8 @@ function writeJson(p: string, value: unknown): void {
 }
 
 function withTempDir<T>(prefix: string, fn: (dir: string) => Promise<T> | T): Promise<T> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  // Tools report the real path, but tmpdir() can be an alias (RUNNER~1 on Windows, /var on macOS)
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const finalize = () => {
     fs.rmSync(dir, { recursive: true, force: true });
   };
