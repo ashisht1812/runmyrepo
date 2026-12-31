@@ -17,6 +17,7 @@ import {
   type PrerequisiteStep,
   type SetupPlan,
 } from "@devlauncher/shared";
+import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import {
   analyzeSetup,
   augmentPathWithWinLoginPath,
@@ -1542,10 +1543,11 @@ export async function runAutomatedStep(
   }
   logger.debug("[STEP] Prerequisites pass");
 
-  const cwd = resolveContainedWorkingDirectory(
-    project.path,
-    step.workingDirectory,
-  );
+  // A monorepo app installs from its workspace root, which is above the project folder.
+  const cwd =
+    stepId === "dep_node"
+      ? resolveNodeToolingRoot(project.path)
+      : resolveContainedWorkingDirectory(project.path, step.workingDirectory);
   if (!cwd) {
     return Promise.resolve({
       success: false,
@@ -1738,14 +1740,8 @@ export async function runAutomatedStep(
         env.npm_config_legacy_peer_deps = "true";
       }
       if (step.packageManager === "pnpm" && stepId === "dep_node") {
-        installCommand = ensurePnpmIgnoresParentWorkspace(
-          installCommand,
-          project.path,
-        );
-        installCommand = ensurePnpmIgnoresMissingPnpmfile(
-          installCommand,
-          project.path,
-        );
+        installCommand = ensurePnpmIgnoresParentWorkspace(installCommand, cwd);
+        installCommand = ensurePnpmIgnoresMissingPnpmfile(installCommand, cwd);
         env.npm_config_auto_install_peers = "true";
         const pnpmVersion = getPnpmVersionInfo(cwd, project.path);
         ensurePnpmNpmrc(cwd, pnpmVersion);

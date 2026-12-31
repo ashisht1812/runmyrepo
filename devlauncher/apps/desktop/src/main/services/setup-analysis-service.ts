@@ -12,11 +12,12 @@ import { getProject, listLaunchProfiles } from "./inventory-service.js";
 import { parseReadmeShellCommand } from "./readme-launch-merge.js";
 import { getFileSignature } from "./detector-service.js";
 import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
+import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import { getCached, setCache, invalidateByType } from "./cache-service.js";
 import { contentHashProject } from "../infra/hash-project.js";
 
 /** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
-const SETUP_PLAN_LOGIC_REVISION = "2026-06-agent-setup-v4";
+const SETUP_PLAN_LOGIC_REVISION = "2026-12-install-root-v5";
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,
@@ -1052,50 +1053,6 @@ export interface DetectedPackageManager {
   requiredVersion?: string;
 }
 
-/**
- * Closest directory from projectPath upward that has a JS lockfile (monorepo root).
- */
-async function findNodeInstallRoot(projectPath: string): Promise<string> {
-  let dir = path.resolve(projectPath);
-  for (let i = 0; i < 14; i++) {
-    if (
-      (await existsAsync(path.join(dir, "pnpm-lock.yaml"))) ||
-      (await existsAsync(path.join(dir, "pnpm-workspace.yaml"))) ||
-      (await existsAsync(path.join(dir, "yarn.lock"))) ||
-      (await existsAsync(path.join(dir, "package-lock.json"))) ||
-      (await existsAsync(path.join(dir, "bun.lock"))) ||
-      (await existsAsync(path.join(dir, "bun.lockb")))
-    ) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return path.resolve(projectPath);
-}
-
-/** Monorepo / workspace install root (lockfile). Used when verifying node_modules after install. */
-export function resolveNodeToolingRoot(projectPath: string): string {
-  let dir = path.resolve(projectPath);
-  for (let i = 0; i < 14; i++) {
-    if (
-      fs.existsSync(path.join(dir, "pnpm-lock.yaml")) ||
-      fs.existsSync(path.join(dir, "pnpm-workspace.yaml")) ||
-      fs.existsSync(path.join(dir, "yarn.lock")) ||
-      fs.existsSync(path.join(dir, "package-lock.json")) ||
-      fs.existsSync(path.join(dir, "bun.lock")) ||
-      fs.existsSync(path.join(dir, "bun.lockb"))
-    ) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return path.resolve(projectPath);
-}
-
 function nodeModulesPresentForRoots(
   projectPath: string,
   toolingRoot: string,
@@ -1176,7 +1133,7 @@ export async function detectPackageManager(
   const leafPkgPath = path.join(projectPath, "package.json");
   if (!(await existsAsync(leafPkgPath))) return null;
 
-  const toolingRoot = await findNodeInstallRoot(projectPath);
+  const toolingRoot = resolveNodeToolingRoot(projectPath);
   const rootPkgPath = path.join(toolingRoot, "package.json");
 
   let fieldTool: PackageManagerName = "npm";

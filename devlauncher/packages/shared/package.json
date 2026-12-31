@@ -14,6 +14,7 @@
     "./utils/github-url": "./src/utils/github-url.ts",
     "./utils/paths": "./src/utils/paths.ts",
     "./node-modules-presence": "./src/node-modules-presence.ts",
+    "./node-tooling-root": "./src/node-tooling-root.ts",
     "./data/prerequisite-instructions": "./src/data/prerequisite-instructions.ts"
   },
   "scripts": {
