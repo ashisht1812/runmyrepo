@@ -370,16 +370,16 @@ async function killUnixProcessTree(pid: number): Promise<void> {
   }
 }
 
-/** Windows launches ended by killLaunchTree. taskkill reports exit code 1, which must not look like a crash. */
+/** Launches we ended ourselves. Being killed can give a non-zero exit code, which must not look like a crash. */
 const KILLED_LAUNCHES = new WeakSet<ChildProcess>();
 
 /** Best-effort kill of a failed launch and everything it spawned (npm -> node -> dev server). */
 async function killLaunchTree(child: ChildProcess): Promise<void> {
   const pid = child.pid;
   if (!pid) return;
+  if (child.exitCode === null) KILLED_LAUNCHES.add(child);
   try {
     if (process.platform === "win32") {
-      if (child.exitCode === null) KILLED_LAUNCHES.add(child);
       await execAsync(`taskkill /T /F /PID ${pid}`, {
         windowsHide: true,
         timeout: 5000,
@@ -2166,6 +2166,7 @@ export const processService = {
     }
 
     const pid = child?.pid ?? inst?.pid;
+    if (child?.exitCode === null) KILLED_LAUNCHES.add(child);
 
     // Kill the entire process tree.
     if (pid && pid > 0 && process.platform === "win32") {
