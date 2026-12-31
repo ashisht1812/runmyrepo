@@ -11,13 +11,24 @@ import { execSync } from "node:child_process";
 import { getProject, listLaunchProfiles } from "./inventory-service.js";
 import { parseReadmeShellCommand } from "./readme-launch-merge.js";
 import { getFileSignature } from "./detector-service.js";
-import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
+import {
+  hasNoNodeDependencies,
+  rootOrWorkspaceNodeModulesPresent,
+} from "@devlauncher/shared/node-modules-presence";
 import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import { getCached, setCache, invalidateByType } from "./cache-service.js";
 import { contentHashProject } from "../infra/hash-project.js";
+import { getSetupState } from "./setup-state-service.js";
 
 /** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
-const SETUP_PLAN_LOGIC_REVISION = "2026-12-install-root-v5";
+const SETUP_PLAN_LOGIC_REVISION = "2026-12-install-state-v6";
+
+/**
+ * Gems, Go modules and Rust crates are stored outside the project folder, so a
+ * finished install may leave nothing here to detect. For these steps we trust the
+ * exit code and remember that the install succeeded.
+ */
+export const INSTALLS_OUTSIDE_PROJECT = new Set(["dep_ruby", "dep_go", "dep_rust"]);
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,
@@ -1058,12 +1069,13 @@ function nodeModulesPresentForRoots(
   toolingRoot: string,
 ): boolean {
   return (
+    hasNoNodeDependencies(projectPath) ||
     rootOrWorkspaceNodeModulesPresent(projectPath) ||
     rootOrWorkspaceNodeModulesPresent(toolingRoot)
   );
 }
 
-/** True if node_modules exists at the project path or at the JS lockfile root (monorepo / workspace install). */
+/** True if there is nothing to install, or node_modules exists at the project path or at the JS lockfile root (monorepo / workspace install). */
 export function nodeModulesPresentForProject(projectPath: string): boolean {
   return nodeModulesPresentForRoots(
     projectPath,
@@ -2951,7 +2963,9 @@ function checkProjectDependencies(
         ? packageCount
           ? `${packageCount} packages installed`
           : `Installed via ${pm}`
-        : "Workspace packages installed (monorepo layout)"
+        : hasNoNodeDependencies(projectPath)
+          ? "No packages to install"
+          : "Workspace packages installed (monorepo layout)"
       : packageCount
         ? `${packageCount} packages to install`
         : "node_modules not found";
@@ -3927,6 +3941,13 @@ export async function analyzeSetup(
     signature,
     packageManager,
   );
+  const completedStepIds = getSetupState(projectId)?.completedStepIds ?? [];
+  for (const step of dependencies) {
+    if (step.status === "pass" || !INSTALLS_OUTSIDE_PROJECT.has(step.id)) continue;
+    if (!completedStepIds.includes(step.id)) continue;
+    step.status = "pass";
+    step.description = "Installed";
+  }
   logger.debug(
     "[ANALYZE] checkProjectDependencies done:",
     dependencies.length,

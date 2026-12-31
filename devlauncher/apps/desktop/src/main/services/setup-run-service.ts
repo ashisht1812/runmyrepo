@@ -19,6 +19,7 @@ import {
 } from "@devlauncher/shared";
 import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import {
+  INSTALLS_OUTSIDE_PROJECT,
   analyzeSetup,
   augmentPathWithWinLoginPath,
   buildPmToolPathEnv,
@@ -1190,6 +1191,7 @@ async function verifyDependencyStepReady(
   stepId: string,
   installOutput: string,
 ): Promise<string | null> {
+  if (INSTALLS_OUTSIDE_PROJECT.has(stepId)) return null;
   if (stepId === "dep_node") {
     await new Promise((r) => setTimeout(r, 800));
   }

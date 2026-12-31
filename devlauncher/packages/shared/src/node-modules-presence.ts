@@ -35,6 +35,30 @@ function isYarnPnpInstalled(dir: string): boolean {
   );
 }
 
+/** True when installing would do nothing, so there will never be a node_modules. */
+export function hasNoNodeDependencies(projectPath: string): boolean {
+  if (fs.existsSync(path.join(projectPath, "pnpm-workspace.yaml"))) return false;
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(projectPath, "package.json"), "utf-8"),
+    ) as Record<string, Record<string, unknown> | undefined>;
+    const hasPackages = [
+      "dependencies",
+      "devDependencies",
+      "optionalDependencies",
+      "peerDependencies",
+      "workspaces",
+    ].some((field) => Object.keys(pkg[field] ?? {}).length > 0);
+    // Some repos install their subfolders from one of these scripts.
+    const hasInstallScript = ["preinstall", "install", "postinstall", "prepare"].some(
+      (name) => pkg.scripts?.[name] != null,
+    );
+    return !hasPackages && !hasInstallScript;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Root node_modules, or workspace packages under common monorepo folders
  * with a non-empty node_modules folder (Yarn/npm/pnpm workspaces).
