@@ -250,6 +250,28 @@ async function testServerAnswering404IsRunning(): Promise<void> {
   }
 }
 
+/** SQLite refuses to delete a project while any linked table still has rows for it. */
+function testProjectDeleteCoversEveryLinkedTable(): Promise<void> {
+  const main = path.join(import.meta.dirname, "../../apps/desktop/src/main");
+  const schema = fs.readFileSync(path.join(main, "infra/db.ts"), "utf-8");
+  const inventory = fs.readFileSync(
+    path.join(main, "services/inventory-service.ts"),
+    "utf-8",
+  );
+  const cleared = /PROJECT_CHILD_TABLES = \[([\s\S]*?)\];/.exec(inventory)?.[1] ?? "";
+  const linked = schema
+    .split("CREATE TABLE IF NOT EXISTS ")
+    .slice(1)
+    .filter((table) => table.includes("REFERENCES projects(id)"))
+    .map((table) => table.split(" ")[0]!);
+
+  assert.ok(linked.length >= 6, `expected linked tables, found: ${linked.join(", ")}`);
+  for (const table of linked) {
+    assert.ok(cleared.includes(`'${table}'`), `${table} is missing from PROJECT_CHILD_TABLES`);
+  }
+  return Promise.resolve();
+}
+
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "classifier: framework workspace roots stay monorepo",
@@ -278,6 +300,10 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "launch: a server answering 404 counts as running",
     fn: testServerAnswering404IsRunning,
+  },
+  {
+    name: "inventory: deleting projects clears every linked table",
+    fn: testProjectDeleteCoversEveryLinkedTable,
   },
 ];
 

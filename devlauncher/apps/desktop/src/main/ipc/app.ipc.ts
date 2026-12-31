@@ -2,6 +2,7 @@ import { ipcMain, shell, app } from 'electron';
 import { execSync } from 'node:child_process';
 import { getDbPath, getSettingsPath } from '../infra/paths.js';
 import { getDb } from '../infra/db.js';
+import { deleteAllProjects } from '../services/inventory-service.js';
 import { saveSettings } from '../services/config-service.js';
 import { clearAllCache, getCacheStats } from '../services/cache-service.js';
 import { appSettingsSchema } from '@devlauncher/shared';
@@ -17,16 +18,6 @@ async function stopAllRunningProcesses(): Promise<void> {
       // ignore
     }
   }
-}
-
-function deleteProjectCatalogRows(database: ReturnType<typeof getDb>): void {
-  database.exec(`
-    DELETE FROM running_instances;
-    DELETE FROM launch_profiles;
-    DELETE FROM project_sessions;
-    DELETE FROM project_setup_state;
-    DELETE FROM projects;
-  `);
 }
 
 function notifyCatalogChanged(): void {
@@ -86,8 +77,7 @@ export function registerAppIpc(): void {
 
   ipcMain.handle('app:clearProjectCatalog', async () => {
     await stopAllRunningProcesses();
-    const database = getDb();
-    deleteProjectCatalogRows(database);
+    deleteAllProjects();
     clearAllCache();
     notifyCatalogChanged();
     return { ok: true };
@@ -95,9 +85,8 @@ export function registerAppIpc(): void {
 
   ipcMain.handle('app:resetAll', async () => {
     await stopAllRunningProcesses();
-    const database = getDb();
-    deleteProjectCatalogRows(database);
-    database.exec(`DELETE FROM scan_roots;`);
+    deleteAllProjects();
+    getDb().exec(`DELETE FROM scan_roots;`);
     clearAllCache();
     const defaults = appSettingsSchema.parse({});
     saveSettings(defaults);

@@ -421,6 +421,38 @@ export function getProjectByGitHubUrl(githubUrl: string): { id: string; path: st
 }
 
 /**
+ * Tables whose rows belong to a project. They must be emptied before the project
+ * itself, or SQLite refuses the delete. Add new project tables here.
+ */
+const PROJECT_CHILD_TABLES = [
+  'running_instances', // also points at launch_profiles, so it goes first
+  'launch_profiles',
+  'project_sessions',
+  'project_setup_state',
+  'agent_trust_prefs',
+  'agent_setup_runs',
+];
+
+function deleteProject(id: string): void {
+  const database = getDb();
+  database.transaction(() => {
+    for (const table of PROJECT_CHILD_TABLES) {
+      database.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(id);
+    }
+    database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  })();
+}
+
+export function deleteAllProjects(): void {
+  const database = getDb();
+  database.transaction(() => {
+    for (const table of [...PROJECT_CHILD_TABLES, 'projects']) {
+      database.prepare(`DELETE FROM ${table}`).run();
+    }
+  })();
+}
+
+/**
  * Remove duplicate projects that share the same normalized path (keeps one per path).
  * Fixes the case where hash changes created a second row and the old one was marked missing.
  */
@@ -443,11 +475,7 @@ export function removeDuplicateProjectsByPath(): void {
     const keep = list.find((p) => p.status === 'active') ?? list[0];
     for (const { id } of list) {
       if (id === keep.id) continue;
-      database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM running_instances WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      deleteProject(id);
     }
   }
 }
@@ -464,11 +492,7 @@ export function removeProjectsAtPaths(paths: string[]): void {
   for (const { id, path: projectPath } of rows) {
     const norm = path.normalize(projectPath).replace(/[/\\]+$/, '');
     if (normalized.has(norm)) {
-      database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM running_instances WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      deleteProject(id);
     }
   }
 }
@@ -491,12 +515,7 @@ export function removeProjectsByRootPath(rootPath: string, remainingRootPaths: s
     if (underOther != null) {
       database.prepare('UPDATE projects SET root_path = ?, updated_at = ? WHERE id = ?').run(underOther, nowISO(), id);
     } else {
-      // Delete dependent rows first (foreign keys to projects)
-      database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM running_instances WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      deleteProject(id);
     }
   }
 }
