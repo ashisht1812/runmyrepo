@@ -77,3 +77,11 @@ jobs:
 
       - name: Package Windows app
         run: pnpm --filter @devlauncher/desktop package
+
+      - name: Save the installer as a download
+        uses: actions/upload-artifact@v4
+        with:
+          name: runmyrepo-windows-installer
+          path: devlauncher/apps/desktop/release/runmyrepo-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
