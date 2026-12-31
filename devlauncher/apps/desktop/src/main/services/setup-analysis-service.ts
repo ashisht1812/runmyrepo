@@ -2318,6 +2318,30 @@ async function checkPrerequisites(
     }
   }
 
+  if (fs.existsSync(path.join(projectPath, "uv.lock"))) {
+    const py = process.platform === "win32" ? "python" : "python3";
+    let uv = runVersionCheck("uv --version", projectPath);
+    // `pip install uv` can leave uv off PATH on Windows; launches then use `python -m uv`.
+    if (!uv.success && process.platform === "win32") {
+      uv = runVersionCheck("python -m uv --version", projectPath);
+    }
+    const installCommand = `${py} -m pip install uv`;
+    steps.push({
+      id: "prereq_uv",
+      kind: "prerequisite",
+      title: "uv",
+      status: uv.success ? "pass" : "fail",
+      actionType: "guide",
+      installedVersion: uv.success ? uv.stdout : undefined,
+      verifyCommand: "uv --version",
+      downloadLink: "https://docs.astral.sh/uv/getting-started/installation/",
+      installCommand,
+      description: uv.success
+        ? undefined
+        : `This project uses uv to install its Python packages. Run: ${installCommand}`,
+    });
+  }
+
   if (needsDocker) {
     const { stdout, success } = runVersionCheck(
       "docker --version",

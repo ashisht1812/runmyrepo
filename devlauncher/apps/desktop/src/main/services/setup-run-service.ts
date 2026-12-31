@@ -1437,6 +1437,7 @@ export async function runPrerequisiteInstall(
     sendProgress(`Running ${step.installCommand}…`);
     const result = runSync(step.installCommand);
     if (result.success) {
+      invalidatePackageManagerVersionCaches();
       sendProgress("Done");
       return Promise.resolve({ success: true });
     }

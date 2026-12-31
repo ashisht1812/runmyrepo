@@ -35,6 +35,15 @@ const instructions: Record<string, PrerequisiteInstruction> = {
     verifyCommand: 'python --version',
     extraNotes: ['On some systems, use `python3 --version` instead.'],
   },
+  uv: {
+    title: 'uv',
+    description: 'uv installs Python packages and creates the project environment.',
+    whyTemplate: 'This project has a uv.lock file, which only uv can install from.',
+    downloadUrl: 'https://docs.astral.sh/uv/getting-started/installation/',
+    downloadNote: 'Run `python -m pip install uv`, or use the installer on the uv website.',
+    verifyCommand: 'uv --version',
+    extraNotes: [],
+  },
   docker: {
     title: 'Docker Desktop',
     description:
