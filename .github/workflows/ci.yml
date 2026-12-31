@@ -44,6 +44,10 @@ jobs:
       - name: Detectors typecheck
         run: pnpm --filter @devlauncher/detectors typecheck
 
+      # tests/validation has its own lockfile, so the install above does not cover it
+      - name: Install validation dependencies
+        run: pnpm --dir tests/validation install --frozen-lockfile
+
       - name: Validation regressions
         run: pnpm --dir tests/validation run test:regressions
 
