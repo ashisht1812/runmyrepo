@@ -40,6 +40,11 @@
     "node": ">=18"
   },
   "packageManager": "pnpm@9.15.9",
+  "pnpm": {
+    "patchedDependencies": {
+      "app-builder-lib@25.1.8": "patches/app-builder-lib@25.1.8.patch"
+    }
+  },
   "devDependencies": {
     "eslint": "^9.0.0",
     "typescript-eslint": "^8.0.0",
