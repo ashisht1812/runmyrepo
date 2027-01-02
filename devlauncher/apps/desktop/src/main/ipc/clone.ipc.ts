@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { getGitVersion, gitEnv } from "../services/windows-path.js";
 import { getMainWindow } from "../window.js";
 import {
+  clonePreviewFailure,
   fetchRepoMeta,
   GitHubApiError,
 } from "../services/github-api-service.js";
@@ -131,39 +132,12 @@ async function buildClonePreflight(url: string): Promise<ClonePreflight> {
       error: null,
     };
   } catch (e) {
-    const err = e as GitHubApiError;
-    if (err.code === "REPO_NOT_FOUND" || err.code === "AUTH_REQUIRED") {
-      const sshMayStillWork = ref.cloneTransport === "ssh";
-      return {
-        gitInstalled,
-        gitVersion,
-        githubReachable: true,
-        repoAccess: "unknown",
-        authLikelyRequired: true,
-        authMode,
-        canProceed: sshMayStillWork,
-        error:
-          (sshMayStillWork
-            ? "GitHub preview could not verify this repository, but SSH clone may still work if your GitHub key is configured locally.\n\n"
-            : "This repository is private, missing, or inaccessible with your current GitHub credentials.\n\n") +
-          "What to do:\n" +
-          "• Public repos do not require a GitHub account.\n" +
-          "• Private repos require a GitHub account with access and Git credentials configured on this machine.\n" +
-          "• If you use HTTPS, configure a token or Git Credential Manager. If you use SSH, use an SSH GitHub URL and ensure your key is loaded.\n\n" +
-          "This usually reflects the repository's requirements or your machine — not a defect in RunMyRepo itself.",
-      };
-    }
     return {
       gitInstalled,
       gitVersion,
-      githubReachable: false,
       repoAccess: "unknown",
-      authLikelyRequired: false,
       authMode,
-      canProceed: false,
-      error: enrichCloneFailureMessage(
-        "Can't reach GitHub right now. Check your internet connection and try again.",
-      ),
+      ...clonePreviewFailure(e, ref.cloneTransport),
     };
   }
 }
