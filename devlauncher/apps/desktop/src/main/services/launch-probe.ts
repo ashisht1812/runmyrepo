@@ -82,9 +82,6 @@ export const FRAMEWORK_PROBE_OVERRIDES: Record<
     probeSchedule: [10000, 20000, 30000, 45000, 60000],
     probePath: "/ghost/",
   },
-  django: {
-    probePath: "/admin/",
-  },
   fastapi: {
     probeSchedule: [
       2000, 4000, 7000, 12000, 20000, 35000, 50000, 70000, 90000, 120000,
