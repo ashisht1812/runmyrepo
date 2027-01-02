@@ -13,8 +13,8 @@ import {
   upsertProject,
   getProject,
   listProjects,
-  saveLaunchProfiles,
-  markNotSeenAsMissing,
+  saveDetectedLaunchProfiles,
+  updateStatusOfUnseenProjects,
   removeProjectsAtPaths,
   removeDuplicateProjectsByPath,
   type LaunchProfileInsert,
@@ -140,7 +140,6 @@ function persistDocsPlaybookAtPath(
   const folderName = nameFromPath(currentPath);
   let name = chooseUniqueName(folderName, usedNames);
   name = ensureReadableProjectName(name, currentPath);
-  usedNames.add(name);
 
   const { id } = upsertProject({
     name,
@@ -156,7 +155,8 @@ function persistDocsPlaybookAtPath(
     sizeBytes: null,
   });
   seenProjectIds.add(id);
-  saveLaunchProfiles(id, []);
+  usedNames.add(getProject(id)?.name ?? name);
+  saveDetectedLaunchProfiles(id, []);
 
   state = {
     ...state,
@@ -235,7 +235,6 @@ async function scanDir(
         const folderName = nameFromPath(persistPath);
         let name = chooseUniqueName(folderName, usedNames);
         name = ensureReadableProjectName(name, persistPath);
-        usedNames.add(name);
         const detectedPort =
           result.suggestedLaunchProfiles[0]?.expectedPorts[0] ?? null;
         const detectedUrl =
@@ -262,6 +261,7 @@ async function scanDir(
           sizeBytes,
         });
         seenProjectIds.add(id);
+        usedNames.add(getProject(id)?.name ?? name);
 
         const baseProfiles: LaunchProfileInsert[] =
           result.suggestedLaunchProfiles.map((p) => ({
@@ -284,7 +284,7 @@ async function scanDir(
           baseProfiles,
           readme,
         );
-        saveLaunchProfiles(id, profiles);
+        saveDetectedLaunchProfiles(id, profiles);
 
         state = {
           ...state,
@@ -446,7 +446,7 @@ export async function syncSingleProject(
       baseProfiles,
       readme,
     );
-    saveLaunchProfiles(id, profiles);
+    saveDetectedLaunchProfiles(id, profiles);
 
     return getProject(id);
   } catch (err) {
@@ -491,7 +491,8 @@ export async function startScan(): Promise<{
     removeProjectsAtPaths(sdkPaths);
   }
 
-  const usedNames = new Set<string>();
+  // Known projects keep their names, so new ones must avoid them.
+  const usedNames = new Set(listProjects().map((p) => p.name));
 
   for (const root of roots) {
     if (cancelRequested) break;
@@ -517,7 +518,10 @@ export async function startScan(): Promise<{
     totalProjects += result.projectsDetected;
   }
 
-  markNotSeenAsMissing(seenProjectIds);
+  updateStatusOfUnseenProjects(
+    seenProjectIds,
+    cancelRequested ? [] : roots.map((r) => r.path),
+  );
 
   const now = new Date().toISOString();
   const updated = getSettings();

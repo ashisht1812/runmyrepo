@@ -19,7 +19,7 @@ import {
 import { buildClonePreview } from "../services/clone-preview-service.js";
 import {
   upsertProject,
-  saveLaunchProfiles,
+  saveDetectedLaunchProfiles,
   getProjectByGitHubUrl,
   getProject,
   listProjects,
@@ -434,7 +434,7 @@ export function registerCloneIpc(): void {
           baseProfiles,
           readme,
         );
-        saveLaunchProfiles(projectIdStr, profiles);
+        saveDetectedLaunchProfiles(projectIdStr, profiles);
 
         recordProjectOpened(projectIdStr);
 

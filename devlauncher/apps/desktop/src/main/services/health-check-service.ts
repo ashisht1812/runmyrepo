@@ -9,7 +9,7 @@ import net from "node:net";
 import { getProject, recordProjectOpened } from "./inventory-service.js";
 import { getLastSession } from "./session-service.js";
 import { getFileSignature } from "./detector-service.js";
-import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
+import { nodeModulesPresentForProject } from "./setup-analysis-service.js";
 import { ensureEnvFromExample } from "./setup-env-service.js";
 import type { HealthCheckIssue } from "@devlauncher/shared";
 import type { Project } from "@devlauncher/shared";
@@ -46,7 +46,7 @@ function checkPath(project: Project): HealthCheckIssue | null {
 function checkDeps(project: Project): HealthCheckIssue | null {
   const sig = getFileSignature(project.path);
   if (sig.hasPackageJson) {
-    if (!rootOrWorkspaceNodeModulesPresent(project.path)) {
+    if (!nodeModulesPresentForProject(project.path)) {
       const lock = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock"].find(
         (f) => fs.existsSync(path.join(project.path, f)),
       );

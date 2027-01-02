@@ -145,11 +145,7 @@ export function AgentSetupPanel({
   if (!agentSetup.hasAgentSetup) return null;
 
   // What the apply flow would do for this repo given the current trust decision.
-  const applyPlan = planAgentApply(
-    agentSetup,
-    trusted ? "trusted" : "safe",
-    trusted,
-  );
+  const applyPlan = planAgentApply(agentSetup, "trusted", trusted);
 
   const counts = riskCounts(agentSetup.riskFlags);
   const missingRequiredHosts = agentSetup.hosts
@@ -292,12 +288,12 @@ export function AgentSetupPanel({
           </button>
           <p className="text-[10px] text-[rgb(var(--color-text-tertiary))]">
             Apply copies skills/agents/commands into your local agent host
-            (e.g. ~/.claude/skills). Trusting also includes review steps. MCP,
-            hooks, and elevated/blocked are never auto-installed.
+            (e.g. ~/.claude/skills). Nothing is copied until you trust the repo.
+            MCP, hooks, and elevated/blocked are never auto-installed.
           </p>
         </div>
         <p className="mt-2 text-[10px] text-[rgb(var(--color-text-tertiary))]">
-          {trusted ? "Trusted auto-setup" : "Safe auto-apply"}:{" "}
+          {trusted ? "Trusted auto-setup" : "Not trusted yet"}:{" "}
           {applyPlan.autoApplyIds.length} auto ·{" "}
           {applyPlan.requiresApprovalIds.length} need approval ·{" "}
           {applyPlan.stopIds.length} stop (elevated/blocked)
@@ -330,7 +326,7 @@ export function AgentSetupPanel({
               try {
                 const result = await window.devlauncher.agent.apply(
                   projectId,
-                  trusted ? "trusted" : "safe",
+                  "trusted",
                 );
                 setVerification(result.verification);
                 setAppliedNote(
@@ -346,7 +342,7 @@ export function AgentSetupPanel({
               ? "Applying..."
               : trusted
                 ? "Run trusted auto-setup"
-                : "Apply safe steps"}
+                : "Trust repo to apply"}
           </button>
           {appliedNote && (
             <span className="ml-2 text-[10px] text-[rgb(var(--color-text-tertiary))]">

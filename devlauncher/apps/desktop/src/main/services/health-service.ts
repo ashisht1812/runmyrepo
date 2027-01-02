@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { ProjectHealth, HealthIssue } from '@devlauncher/shared';
 import type { Project } from '@devlauncher/shared';
 import { getProject } from './inventory-service.js';
+import { nodeModulesPresentForProject } from './setup-analysis-service.js';
 import { getLastSession } from './session-service.js';
 import { getCached, setCache } from './cache-service.js';
 
@@ -22,7 +23,7 @@ function isNodeProject(type: string): boolean {
 function healthFingerprint(project: Project): string {
   const parts: string[] = [project.path];
   try {
-    parts.push(fs.existsSync(path.join(project.path, 'node_modules')) ? '1' : '0');
+    parts.push(nodeModulesPresentForProject(project.path) ? '1' : '0');
     parts.push(fs.existsSync(path.join(project.path, '.env')) ? '1' : '0');
     parts.push(fs.existsSync(project.path) ? '1' : '0');
   } catch {
@@ -41,8 +42,7 @@ function computeProjectHealth(projectId: string, project: NonNullable<ReturnType
   }
 
   if (isNodeProject(project.type)) {
-    const nodeModules = path.join(project.path, 'node_modules');
-    if (!fs.existsSync(nodeModules)) {
+    if (!nodeModulesPresentForProject(project.path)) {
       issues.push('missing_deps');
     }
   }

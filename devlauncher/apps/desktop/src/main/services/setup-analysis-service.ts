@@ -11,12 +11,18 @@ import { execSync } from "node:child_process";
 import { getProject, listLaunchProfiles } from "./inventory-service.js";
 import { parseReadmeShellCommand } from "./readme-launch-merge.js";
 import { getFileSignature } from "./detector-service.js";
-import { rootOrWorkspaceNodeModulesPresent } from "@devlauncher/shared/node-modules-presence";
+import {
+  hasNoNodeDependencies,
+  rootOrWorkspaceNodeModulesPresent,
+} from "@devlauncher/shared/node-modules-presence";
+import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import { getCached, setCache, invalidateByType } from "./cache-service.js";
-import { contentHashProject } from "../infra/hash-project.js";
+import { completedStepKey, contentHashProject } from "../infra/hash-project.js";
+import { getSetupState } from "./setup-state-service.js";
 
 /** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
-const SETUP_PLAN_LOGIC_REVISION = "2026-06-agent-setup-v4";
+const SETUP_PLAN_LOGIC_REVISION = "2027-01-install-state-v8";
+
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,
@@ -1052,61 +1058,18 @@ export interface DetectedPackageManager {
   requiredVersion?: string;
 }
 
-/**
- * Closest directory from projectPath upward that has a JS lockfile (monorepo root).
- */
-async function findNodeInstallRoot(projectPath: string): Promise<string> {
-  let dir = path.resolve(projectPath);
-  for (let i = 0; i < 14; i++) {
-    if (
-      (await existsAsync(path.join(dir, "pnpm-lock.yaml"))) ||
-      (await existsAsync(path.join(dir, "pnpm-workspace.yaml"))) ||
-      (await existsAsync(path.join(dir, "yarn.lock"))) ||
-      (await existsAsync(path.join(dir, "package-lock.json"))) ||
-      (await existsAsync(path.join(dir, "bun.lock"))) ||
-      (await existsAsync(path.join(dir, "bun.lockb")))
-    ) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return path.resolve(projectPath);
-}
-
-/** Monorepo / workspace install root (lockfile). Used when verifying node_modules after install. */
-export function resolveNodeToolingRoot(projectPath: string): string {
-  let dir = path.resolve(projectPath);
-  for (let i = 0; i < 14; i++) {
-    if (
-      fs.existsSync(path.join(dir, "pnpm-lock.yaml")) ||
-      fs.existsSync(path.join(dir, "pnpm-workspace.yaml")) ||
-      fs.existsSync(path.join(dir, "yarn.lock")) ||
-      fs.existsSync(path.join(dir, "package-lock.json")) ||
-      fs.existsSync(path.join(dir, "bun.lock")) ||
-      fs.existsSync(path.join(dir, "bun.lockb"))
-    ) {
-      return dir;
-    }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return path.resolve(projectPath);
-}
-
 function nodeModulesPresentForRoots(
   projectPath: string,
   toolingRoot: string,
 ): boolean {
   return (
+    hasNoNodeDependencies(projectPath) ||
     rootOrWorkspaceNodeModulesPresent(projectPath) ||
     rootOrWorkspaceNodeModulesPresent(toolingRoot)
   );
 }
 
-/** True if node_modules exists at the project path or at the JS lockfile root (monorepo / workspace install). */
+/** True if there is nothing to install, or node_modules exists at the project path or at the JS lockfile root (monorepo / workspace install). */
 export function nodeModulesPresentForProject(projectPath: string): boolean {
   return nodeModulesPresentForRoots(
     projectPath,
@@ -1176,7 +1139,7 @@ export async function detectPackageManager(
   const leafPkgPath = path.join(projectPath, "package.json");
   if (!(await existsAsync(leafPkgPath))) return null;
 
-  const toolingRoot = await findNodeInstallRoot(projectPath);
+  const toolingRoot = resolveNodeToolingRoot(projectPath);
   const rootPkgPath = path.join(toolingRoot, "package.json");
 
   let fieldTool: PackageManagerName = "npm";
@@ -2349,6 +2312,30 @@ async function checkPrerequisites(
     }
   }
 
+  if (fs.existsSync(path.join(projectPath, "uv.lock"))) {
+    const py = process.platform === "win32" ? "python" : "python3";
+    let uv = runVersionCheck("uv --version", projectPath);
+    // `pip install uv` can leave uv off PATH on Windows; launches then use `python -m uv`.
+    if (!uv.success && process.platform === "win32") {
+      uv = runVersionCheck("python -m uv --version", projectPath);
+    }
+    const installCommand = `${py} -m pip install uv`;
+    steps.push({
+      id: "prereq_uv",
+      kind: "prerequisite",
+      title: "uv",
+      status: uv.success ? "pass" : "fail",
+      actionType: "guide",
+      installedVersion: uv.success ? uv.stdout : undefined,
+      verifyCommand: "uv --version",
+      downloadLink: "https://docs.astral.sh/uv/getting-started/installation/",
+      installCommand,
+      description: uv.success
+        ? undefined
+        : `This project uses uv to install its Python packages. Run: ${installCommand}`,
+    });
+  }
+
   if (needsDocker) {
     const { stdout, success } = runVersionCheck(
       "docker --version",
@@ -2994,7 +2981,9 @@ function checkProjectDependencies(
         ? packageCount
           ? `${packageCount} packages installed`
           : `Installed via ${pm}`
-        : "Workspace packages installed (monorepo layout)"
+        : hasNoNodeDependencies(projectPath)
+          ? "No packages to install"
+          : "Workspace packages installed (monorepo layout)"
       : packageCount
         ? `${packageCount} packages to install`
         : "node_modules not found";
@@ -3209,7 +3198,10 @@ function checkProjectDependencies(
       label: "Go modules (go.mod)",
       status: ready ? "pass" : "fail",
       actionType: "auto",
-      installCommand: "go mod download",
+      // Without go.sum, only `all` records every checksum that `go run` needs.
+      installCommand: fs.existsSync(path.join(projectPath, "go.sum"))
+        ? "go mod download"
+        : "go mod download all",
       workingDirectory: ".",
       packageManager: "go",
       description: ready
@@ -3493,7 +3485,7 @@ async function checkEnvConfig(
     if (current !== undefined && current !== "") {
       value = current;
       if (looksPlaceholderValue(current)) status = "missing";
-      else if (v.canAutoGenerate && /^[a-f0-9]{32,}$/i.test(current))
+      else if (v.canAutoGenerate && /^(?:[a-f0-9]{32,}|base64:.+)$/i.test(current))
         status = "generated";
       else if (v.status === "missing") status = "default_ok";
     }
@@ -3591,6 +3583,7 @@ function detectRequiredDatabases(projectPath: string): Set<string> {
     } catch {
       continue;
     }
+    content = content.replace(/^\s*#.*$/gm, ""); // Commented-out settings are not in use.
     for (const { pattern, name: db } of envPatterns) {
       if (pattern.test(content)) required.add(db);
     }
@@ -3970,6 +3963,14 @@ export async function analyzeSetup(
     signature,
     packageManager,
   );
+  const completedStepIds = getSetupState(projectId)?.completedStepIds ?? [];
+  for (const step of dependencies) {
+    if (step.status === "pass") continue;
+    const key = completedStepKey(project.path, step.id);
+    if (key === step.id || !completedStepIds.includes(key)) continue;
+    step.status = "pass";
+    step.description = "Installed";
+  }
   logger.debug(
     "[ANALYZE] checkProjectDependencies done:",
     dependencies.length,

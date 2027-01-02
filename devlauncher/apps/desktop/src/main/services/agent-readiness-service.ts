@@ -188,7 +188,7 @@ async function installInstallable(
 /**
  * Apply the agent setup under the given mode. `preview` writes nothing. `safe`
  * and `trusted` copy the auto-applicable skills/agents/commands into the matching
- * local agent host directory (explicit user action — never silent/automatic).
+ * local agent host directory, once the user has trusted the repo.
  * Active capabilities (MCP/hooks) and elevated/blocked steps are never auto-copied.
  */
 export async function applyAgentSetup(

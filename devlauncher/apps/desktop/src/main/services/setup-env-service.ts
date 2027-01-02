@@ -52,7 +52,11 @@ function isLikelyExternalServiceKey(key: string): boolean {
   );
 }
 
-function generateSecretValue(): string {
+export function generateSecretValue(key: string): string {
+  // Laravel only accepts its key in this format.
+  if (key === "APP_KEY") {
+    return `base64:${crypto.randomBytes(32).toString("base64")}`;
+  }
   return crypto.randomBytes(32).toString("hex");
 }
 
@@ -170,7 +174,7 @@ export async function ensureEnvFile(
     if (emptyOrPlaceholder) {
       if (shouldAutoGenerate(key)) {
         generatedSecrets += 1;
-        result.push(`${key}=${generateSecretValue()}`);
+        result.push(`${key}=${generateSecretValue(key)}`);
       } else if (shouldSetLocalhost(key)) {
         result.push(`${key}=http://localhost:${detectedPort}`);
       } else if (key === "DATABASE_URL" && useSqlite) {
@@ -361,7 +365,7 @@ export function applySmokeTestEnvOverrides(
 
     let v: string;
     if (shouldAutoGenerate(key)) {
-      v = generateSecretValue();
+      v = generateSecretValue(key);
     } else if (
       shouldSetLocalhost(key) ||
       /_URL$|_URI$|WEBHOOK_URL/i.test(key)

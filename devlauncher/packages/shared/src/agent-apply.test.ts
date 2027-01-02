@@ -46,7 +46,7 @@ describe("planAgentApply", () => {
   });
 
   it("safe auto-applies only safe", () => {
-    const d = planAgentApply(s, "safe", false);
+    const d = planAgentApply(s, "safe", true);
     expect(d.autoApplyIds).toEqual(["safe1"]);
     expect(d.requiresApprovalIds).toEqual(["review1"]);
     expect(d.stopIds).toEqual(["elev1", "block1"]);
@@ -58,9 +58,10 @@ describe("planAgentApply", () => {
     expect(d.stopIds).toEqual(["elev1", "block1"]);
   });
 
-  it("trusted mode falls back to safe when repo not trusted", () => {
-    const d = planAgentApply(s, "trusted", false);
-    expect(d.mode).toBe("safe");
-    expect(d.autoApplyIds).toEqual(["safe1"]);
+  it.each(["safe", "trusted"] as const)("%s applies nothing until the repo is trusted", (mode) => {
+    const d = planAgentApply(s, mode, false);
+    expect(d.mode).toBe("preview");
+    expect(d.autoApplyIds).toEqual([]);
+    expect(d.requiresApprovalIds).toEqual(["safe1", "review1"]);
   });
 });

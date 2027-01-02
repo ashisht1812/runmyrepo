@@ -1,7 +1,7 @@
 {
   "name": "multipro",
   "private": true,
-  "packageManager": "pnpm@9.0.0",
+  "packageManager": "pnpm@9.15.9",
   "scripts": {
     "start": "npm start --prefix devlauncher",
     "dev": "npm run dev --prefix devlauncher",

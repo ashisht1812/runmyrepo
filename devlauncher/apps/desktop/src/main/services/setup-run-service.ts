@@ -17,6 +17,7 @@ import {
   type PrerequisiteStep,
   type SetupPlan,
 } from "@devlauncher/shared";
+import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import {
   analyzeSetup,
   augmentPathWithWinLoginPath,
@@ -30,6 +31,8 @@ import {
   resolveCargoExe,
 } from "./setup-analysis-service.js";
 import { invalidateByKey } from "./cache-service.js";
+import { completedStepKey, installsOutsideProject } from "../infra/hash-project.js";
+import { firstMeaningfulInstallLine } from "./install-output.js";
 import {
   addCompletedStep,
   setInstallInProgress,
@@ -139,13 +142,6 @@ const INSTALL_HARD_TIMEOUT_MS = 15 * 60 * 1000;
 /** Node monorepos: Yarn/pnpm "link" can emit nothing for many minutes while disk churns. */
 const INSTALL_IDLE_TIMEOUT_NODE_MS = 15 * 60 * 1000;
 const INSTALL_HARD_TIMEOUT_NODE_MS = 90 * 60 * 1000;
-
-interface PreLaunchStep {
-  id: string;
-  title: string;
-  command: string;
-  required: boolean;
-}
 
 function prependNodeBinToPath(basePath?: string): string {
   const nodeBinDir = getRealNodeBinDir();
@@ -639,85 +635,6 @@ function buildRelaxedEditableInstallCommand(
   };
 }
 
-/**
- * Informational / progress markers that should NOT be surfaced as a failure
- * reason when a PM install exits non-zero. Picking e.g. Yarn Berry's
- * `➤ YN0070: Migrating from Yarn 1…` as the "error" is misleading — it is a
- * migration notice, not a failure. The real error is always on a later line
- * (or in the exit code with no stderr at all).
- *
- * Order matters: tests run top→bottom; the first match drops the line.
- */
-const INFO_MARKER_PATTERNS: readonly RegExp[] = [
-  // Yarn Berry / yarn 2+ progress + info:
-  //   ➤ YN0000: · …
-  //   ➤ YN0070: Migrating from Yarn 1; …
-  //   ➤ YN0085: + lodash@…
-  // The ✖ glyph marks actual errors → never drop lines containing it.
-  /^\s*➤\s+YN/i,
-  /YN0070:\s+Migrating from Yarn 1/i,
-  // pnpm progress / warn / info stream (not fatal):
-  //   Progress: resolved 123, reused 45, downloaded 0, added 0
-  //   WARN  deprecated inflight@…
-  //   .ign Ignored build scripts: …
-  /^\s*Progress:\s/i,
-  /^\s*(?:WARN|INFO|DEBUG|VERB)\b\s/,
-  /^\s*\.ign\s/i,
-  // npm noise:
-  //   npm WARN deprecated …
-  //   npm notice …
-  /^\s*npm\s+(?:warn|notice|http|verbose|info)\b/i,
-  // Bare glyph-only status lines that sometimes land first in stderr.
-  /^\s*[·✓⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]+\s*$/,
-  // pnpm workspace table output (stderr can surface WARN before a real ERR_* line):
-  //   registry-template                        |  WARN  The field …
-  /^\S+\s+\|\s+WARN\b/i,
-  // pnpm informational scope line, not a failure reason:
-  /^Scope:\s+all\s+\d+\s+workspace\s+projects\b/i,
-];
-
-function stripAnsi(text: string): string {
-  return text.replace(
-    /\u001b\[[0-9;]*[A-Za-z]/g,
-    "",
-  );
-}
-
-function isInformationalMarkerLine(line: string): boolean {
-  const plain = stripAnsi(line);
-  if (/[✖×]/.test(plain)) return false;
-  return INFO_MARKER_PATTERNS.some((re) => re.test(plain));
-}
-
-/**
- * Returns the first line of `text` that looks like a real error message.
- * Skips blank lines and informational markers. If the output contains *only*
- * informational lines (e.g. yarn's YN0070 migration notice followed by no
- * real error), returns `null` so callers can fall through to a more honest
- * fallback such as `Exit code ${code}` — surfacing an info line as the
- * "error message" misleads users.
- */
-function firstMeaningfulLine(text: string): string | null {
-  for (const rawLine of text.split("\n")) {
-    const trimmed = stripAnsi(rawLine).trim();
-    if (!trimmed) continue;
-    if (isInformationalMarkerLine(trimmed)) continue;
-    return trimmed;
-  }
-  return null;
-}
-
-/**
- * Prefer skipping Yarn/pnpm/npm progress noise. If *everything* in both
- * streams was informational (e.g. Yarn Berry only printed `➤ YN0070:
- * Migrating from Yarn 1…`) we deliberately return `null` so callers fall
- * through to `Exit code N` — surfacing an info line as the "error message"
- * misleads users into thinking `YN0070` itself is the failure.
- */
-function firstMeaningfulInstallLine(stderr: string, stdout: string): string | null {
-  return firstMeaningfulLine(stderr) ?? firstMeaningfulLine(stdout) ?? null;
-}
-
 function canWriteToDirectory(dir: string): boolean {
   try {
     fs.accessSync(dir, fs.constants.W_OK);
@@ -1112,129 +1029,29 @@ function packageManagerRunnerPrefix(
   return packageManagerNpxPrefix(pmToolProjectRoot, pm);
 }
 
-async function existsAsync(filePath: string): Promise<boolean> {
-  try {
-    await fs.promises.access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function detectPrismaCommands(
+/**
+ * Generate the Prisma client after install (code only). Never touches the user's
+ * database: schema pushes can drop data, so those stay a manual step.
+ */
+async function generatePrismaClient(
   projectPath: string,
-): Promise<PreLaunchStep[]> {
-  const schemaPath = path.join(projectPath, "prisma", "schema.prisma");
-  const hasSchema = await existsAsync(schemaPath);
-  if (!hasSchema) return [];
-
-  const localPrisma = path.join(
-    projectPath,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "prisma.cmd" : "prisma",
-  );
-  const prismaCmd = (await existsAsync(localPrisma))
-    ? `"${localPrisma}"`
-    : "npx prisma";
-  const steps: PreLaunchStep[] = [
-    {
-      id: "prisma_generate",
-      title: "Generate Prisma client",
-      command: `${prismaCmd} generate`,
-      required: false,
-    },
-  ];
-  try {
-    const schema = await fs.promises.readFile(schemaPath, "utf-8");
-    if (/provider\s*=\s*"sqlite"/i.test(schema)) {
-      steps.push({
-        id: "prisma_db_push",
-        title: "Push Prisma schema",
-        command: `${prismaCmd} db push --accept-data-loss`,
-        required: false,
-      });
-    }
-  } catch {
-    // ignore
-  }
-  return steps;
-}
-
-async function detectDrizzleCommands(
-  projectPath: string,
-): Promise<PreLaunchStep[]> {
-  const hasConfigTs = await existsAsync(
-    path.join(projectPath, "drizzle.config.ts"),
-  );
-  const hasConfigJs = await existsAsync(
-    path.join(projectPath, "drizzle.config.js"),
-  );
-  if (!hasConfigTs && !hasConfigJs) return [];
-  return [
-    {
-      id: "drizzle_push",
-      title: "Push Drizzle schema",
-      command: "npx drizzle-kit push",
-      required: false,
-    },
-  ];
-}
-
-async function runPreLaunchDatabaseSteps(
-  projectPath: string,
-  sendProgress: (
-    message: string,
-    extra?: { count?: number; total?: number | null },
-  ) => void,
+  env: NodeJS.ProcessEnv,
+  logInstanceId: string,
+  sendProgress: (message: string) => void,
 ): Promise<void> {
-  const prisma = await detectPrismaCommands(projectPath);
-  const drizzle = await detectDrizzleCommands(projectPath);
-  const steps = [...prisma, ...drizzle];
-  if (steps.length === 0) return;
-  sendProgress("Setting up database...");
-  for (const step of steps) {
-    const parts = step.command.split(/\s+/);
-    const cmd = parts[0];
-    const args = parts.slice(1);
-    const preLaunchEnv = { ...process.env, PWD: projectPath };
-    await new Promise<void>((resolve, reject) => {
-      const child =
-        process.platform === "win32"
-          ? spawn(step.command, [], {
-              cwd: projectPath,
-              env: preLaunchEnv,
-              shell: true,
-              stdio: ["ignore", "pipe", "pipe"],
-            })
-          : spawn(cmd, args, {
-              cwd: projectPath,
-              env: preLaunchEnv,
-              shell: false,
-              stdio: ["ignore", "pipe", "pipe"],
-            });
-      let stderr = "";
-      child.stderr?.on("data", (chunk) => {
-        stderr += chunk.toString();
-      });
-      child.on("error", reject);
-      child.on("exit", (code) => {
-        if (code === 0) {
-          resolve();
-          return;
-        }
-        const errText =
-          stderr.split("\n").find((line) => line.trim()) ??
-          `${step.title} failed`;
-        if (step.required) reject(new Error(errText));
-        else {
-          logger.warn("Optional pre-launch step failed", step.id, errText);
-          resolve();
-        }
-      });
-    });
+  if (!fs.existsSync(path.join(projectPath, "prisma", "schema.prisma"))) return;
+  sendProgress("Generating Prisma client...");
+  // `npx` runs the project's own Prisma when it is installed.
+  const result = await runTrackedShellCommand(
+    "npx prisma generate",
+    projectPath,
+    env,
+    logInstanceId,
+    SUB_COMMAND_TIMEOUT_MS,
+  );
+  if (result.code !== 0) {
+    sendProgress("Prisma client was not generated. Run: npx prisma generate");
   }
-  sendProgress("Database ready");
 }
 
 export interface RunStepResult {
@@ -1296,6 +1113,7 @@ async function verifyDependencyStepReady(
   stepId: string,
   installOutput: string,
 ): Promise<string | null> {
+  if (installsOutsideProject(stepId)) return null;
   if (stepId === "dep_node") {
     await new Promise((r) => setTimeout(r, 800));
   }
@@ -1541,6 +1359,7 @@ export async function runPrerequisiteInstall(
     sendProgress(`Running ${step.installCommand}…`);
     const result = runSync(step.installCommand);
     if (result.success) {
+      invalidatePackageManagerVersionCaches();
       sendProgress("Done");
       return Promise.resolve({ success: true });
     }
@@ -1649,10 +1468,11 @@ export async function runAutomatedStep(
   }
   logger.debug("[STEP] Prerequisites pass");
 
-  const cwd = resolveContainedWorkingDirectory(
-    project.path,
-    step.workingDirectory,
-  );
+  // A monorepo app installs from its workspace root, which is above the project folder.
+  const cwd =
+    stepId === "dep_node"
+      ? resolveNodeToolingRoot(project.path)
+      : resolveContainedWorkingDirectory(project.path, step.workingDirectory);
   if (!cwd) {
     return Promise.resolve({
       success: false,
@@ -1845,14 +1665,8 @@ export async function runAutomatedStep(
         env.npm_config_legacy_peer_deps = "true";
       }
       if (step.packageManager === "pnpm" && stepId === "dep_node") {
-        installCommand = ensurePnpmIgnoresParentWorkspace(
-          installCommand,
-          project.path,
-        );
-        installCommand = ensurePnpmIgnoresMissingPnpmfile(
-          installCommand,
-          project.path,
-        );
+        installCommand = ensurePnpmIgnoresParentWorkspace(installCommand, cwd);
+        installCommand = ensurePnpmIgnoresMissingPnpmfile(installCommand, cwd);
         env.npm_config_auto_install_peers = "true";
         const pnpmVersion = getPnpmVersionInfo(cwd, project.path);
         ensurePnpmNpmrc(cwd, pnpmVersion);
@@ -2208,12 +2022,12 @@ export async function runAutomatedStep(
             }
           }
           if (stepId === "dep_node") {
-            try {
-              await runPreLaunchDatabaseSteps(project.path, sendProgress);
-            } catch (e) {
-              logger.warn("Pre-launch database setup failed", e);
-              sendProgress("Database setup failed (app may still work)");
-            }
+            await generatePrismaClient(
+              project.path,
+              env,
+              logInstanceId,
+              sendProgress,
+            );
           }
           const installOutput = [stderr, stdout].filter(Boolean).join("\n");
           invalidateByKey(`setup:${projectId}`);
@@ -2237,7 +2051,7 @@ export async function runAutomatedStep(
             });
             return;
           }
-          addCompletedStep(projectId, stepId);
+          addCompletedStep(projectId, completedStepKey(project.path, stepId));
           sendProgress("Install complete");
           resolve({ success: true });
         };

@@ -93,6 +93,8 @@ function scoreReadmeLaunchInsert(p: LaunchProfileInsert): number {
   let s = 0;
   if (/\bdocker(?:\s+compose|\s+run)\b/.test(line)) s -= 120;
   if (/\bcompose\s+up\b/.test(line)) s -= 100;
+  // Production server that does not run on Windows; the detected dev command is better.
+  if (/\bgunicorn\b/.test(line)) s -= 100;
   if (/\b(?:npm|pnpm|yarn|bun)\s+run\s+dev\b/.test(line)) s += 85;
   if (/\b(?:npm|pnpm|yarn)\s+run\s+start\b/.test(line)) s += 12;
   if (/\bmvnw|spring-boot:run|gradlew.*bootrun\b/.test(line)) s += 75;
@@ -196,6 +198,18 @@ function buildReadmeInserts(
 }
 
 /** README-derived launch profiles are merged in; top README command becomes the default profile when parseable. */
+/** Detected profiles minus those the user has edited; an edited default stays the only default. */
+export function withoutEditedProfiles(
+  detected: LaunchProfileInsert[],
+  edited: Pick<LaunchProfileInsert, "name" | "isDefault">[],
+): LaunchProfileInsert[] {
+  const editedNames = new Set(edited.map((p) => p.name));
+  const editedDefault = edited.some((p) => p.isDefault);
+  return detected
+    .filter((p) => !editedNames.has(p.name))
+    .map((p) => (editedDefault ? { ...p, isDefault: false } : p));
+}
+
 export function mergeReadmeLaunchProfileInserts(
   projectId: string,
   baseProfiles: LaunchProfileInsert[],

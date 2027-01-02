@@ -370,6 +370,28 @@ async function killUnixProcessTree(pid: number): Promise<void> {
   }
 }
 
+/** Launches we ended ourselves. Being killed can give a non-zero exit code, which must not look like a crash. */
+const KILLED_LAUNCHES = new WeakSet<ChildProcess>();
+
+/** Best-effort kill of a failed launch and everything it spawned (npm -> node -> dev server). */
+async function killLaunchTree(child: ChildProcess): Promise<void> {
+  const pid = child.pid;
+  if (!pid) return;
+  if (child.exitCode === null) KILLED_LAUNCHES.add(child);
+  try {
+    if (process.platform === "win32") {
+      await execAsync(`taskkill /T /F /PID ${pid}`, {
+        windowsHide: true,
+        timeout: 5000,
+      });
+    } else {
+      await killUnixProcessTree(pid);
+    }
+  } catch {
+    // Process may already be dead.
+  }
+}
+
 /** Kill process by PID. */
 export async function killProcess(pid: number): Promise<void> {
   try {
@@ -478,7 +500,11 @@ function applyRunningDespitePersistent5xx(
   projectId: string,
 ): void {
   inst.status = "running";
-  inst.lastError = `HTTP ${String(statusCode ?? "5xx")}: server is up but the page errors (often a compile failure). Check Logs or open the app URL.`;
+  const cause =
+    getProject(projectId)?.framework === "Laravel"
+      ? "the database may not be set up yet. Run `php artisan migrate` in the project folder, then reload the page"
+      : "often a compile failure";
+  inst.lastError = `HTTP ${String(statusCode ?? "5xx")}: server is up but the page errors (${cause}). Check Logs or open the app URL.`;
   inst.readyUrls = [`http://localhost:${port}`];
   inst.detectedPorts = [port];
   upsertSession({ projectId, lastPort: port });
@@ -1667,11 +1693,7 @@ export const processService = {
             lastError: inst.lastError,
           });
           notifyRunningState();
-          try {
-            child.kill("SIGTERM");
-          } catch {
-            // ignore
-          }
+          void killLaunchTree(child);
         }
       });
       child.stderr?.on("data", (chunk) => {
@@ -1700,11 +1722,7 @@ export const processService = {
             lastError: inst.lastError,
           });
           notifyRunningState();
-          try {
-            child.kill("SIGTERM");
-          } catch {
-            // ignore
-          }
+          void killLaunchTree(child);
         }
       });
 
@@ -1854,11 +1872,7 @@ export const processService = {
 
             const instFinal = RUNNING.get(id);
             if (instFinal && instFinal.status === "starting") {
-              try {
-                child.kill("SIGTERM");
-              } catch {
-                // ignore
-              }
+              void killLaunchTree(child);
               const probeSeconds = Math.round(mergedProbe.maxWait / 1000);
               instFinal.lastError =
                 enrichLaunchProbeTimeoutMessage(probeSeconds);
@@ -1966,7 +1980,8 @@ export const processService = {
             logger.warn("Failed to persist session error log", e);
           });
       });
-      child.on("exit", (code, _signal) => {
+      child.on("exit", (exitCode, _signal) => {
+        const code = KILLED_LAUNCHES.has(child) ? null : exitCode;
         instance.status = instance.status === "failed" ? "failed" : "stopped";
         instance.exitedAt = new Date().toISOString();
         instance.exitCode = code;
@@ -2155,6 +2170,7 @@ export const processService = {
     }
 
     const pid = child?.pid ?? inst?.pid;
+    if (child?.exitCode === null) KILLED_LAUNCHES.add(child);
 
     // Kill the entire process tree.
     if (pid && pid > 0 && process.platform === "win32") {

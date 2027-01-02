@@ -215,6 +215,12 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
   }, []);
 
   useEffect(() => {
+    // Cancel a pending "launch anyway?" prompt that belongs to the previous project.
+    setBlockerLaunchPrompt((prev) => {
+      prev?.resolve(false);
+      return null;
+    });
+    setSetupCompleteDismissed(false);
     setStartedInstanceId(null);
     setPortConflict(null);
     setReadmeFallbackTrail([]);
@@ -1813,6 +1819,10 @@ export function ProjectDetail({ projectId, onClose }: ProjectDetailProps) {
                                         new CustomEvent("health-updated"),
                                       );
                                     }
+                                  } else {
+                                    showLaunchError(
+                                      result.error ?? "Could not apply fix.",
+                                    );
                                   }
                                 } finally {
                                   setFixingAction(null);

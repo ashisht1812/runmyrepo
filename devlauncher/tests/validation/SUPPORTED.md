@@ -24,7 +24,7 @@ The **`repos-matrix.json`** stress set is split by tier prefix:
 
 | Mode | When | Proof |
 |------|------|--------|
-| `http` | `inferLaunchRuntimeMode` → `http` (typical web stacks) | **Strict HTTP**: status must be in the acceptable set (mirrors `launch-probe` defaults, plus Flask 404), response body non-empty, redirects followed. |
+| `http` | `inferLaunchRuntimeMode` → `http` (typical web stacks) | **Strict HTTP**: status must be in the acceptable set (stricter than the app, which treats any status below 500 as running; 404 passes only for Flask), response body non-empty, redirects followed. |
 | `window` | `process` on **Windows** (Electron/Tauri/WPF-style) | **HWND**: BFS over child PIDs from `Win32_Process` until `MainWindowHandle != 0`. |
 | `stdout` / `task` | `task` runtime (CLI, Flutter tooling, etc.) | Log tail matches readiness regex **or** strict HTTP fallback if probe URLs exist. |
 

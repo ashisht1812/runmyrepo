@@ -378,6 +378,9 @@ export function analyzeAgentSetupFiles(
   const hash = crypto.createHash("sha256");
   const scannedFiles: string[] = [];
   const allRelPaths = files.map((f) => f.relPath);
+  const flagsByFile = new Map(
+    files.map((f) => [f.relPath, scanRisks(f.relPath, f.content)]),
+  );
 
   for (const file of files.sort((a, b) => a.relPath.localeCompare(b.relPath))) {
     scannedFiles.push(file.relPath);
@@ -386,12 +389,16 @@ export function analyzeAgentSetupFiles(
     hash.update(file.content);
     hash.update("\0");
 
-    const flags = scanRisks(file.relPath, file.content);
-    riskFlags.push(...flags);
+    riskFlags.push(...(flagsByFile.get(file.relPath) ?? []));
     const kind = inferKind(file.relPath);
     if (!kind) continue;
     const frontmatter = parseFrontmatter(file.content);
     const name = frontmatter.name ?? fallbackName(file.relPath, kind);
+    // Installing a skill copies its whole folder, so its scripts count too.
+    const folder = `${path.posix.dirname(file.relPath)}/`;
+    const flags = allRelPaths
+      .filter((p) => p === file.relPath || (kind === "skill" && p.startsWith(folder)))
+      .flatMap((p) => flagsByFile.get(p) ?? []);
     installables.push({
       id: `${kind}:${file.relPath}`,
       kind,

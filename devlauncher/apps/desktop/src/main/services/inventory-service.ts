@@ -5,6 +5,7 @@ import type { Project, LaunchProfile } from '@devlauncher/shared';
 import { projectId, launchProfileId, parseGitHubUrl } from '@devlauncher/shared';
 import { getDb } from '../infra/db.js';
 import { contentHashProject } from '../infra/hash-project.js';
+import { withoutEditedProfiles } from './readme-launch-merge.js';
 import { nowISO } from '@devlauncher/shared';
 
 export interface ListProjectsOptions {
@@ -186,6 +187,11 @@ function normalizePathForMatch(p: string): string {
  * Matching by path avoids duplicate entries when the project hash changes (e.g. after file edits).
  * Returns the project id and whether it was inserted.
  */
+/**
+ * Add a project, or refresh what detection found for one we already have.
+ * An existing project keeps its name (the user may have renamed it) and, when
+ * `githubUrl` is not given, its GitHub URL.
+ */
 export function upsertProject(
   data: ProjectInsert
 ): { id: string; inserted: boolean } {
@@ -201,14 +207,13 @@ export function upsertProject(
     database
       .prepare(
         `UPDATE projects SET
-        name = ?, path = ?, root_path = ?, project_hash = ?, type = ?, framework = ?, language = ?,
+        path = ?, root_path = ?, project_hash = ?, type = ?, framework = ?, language = ?,
         config_source = ?, detected_port = ?, detected_url = ?, size_bytes = ?,
-        config_fingerprint = ?, github_url = ?,
+        config_fingerprint = ?, github_url = COALESCE(?, github_url),
         last_scanned_at = ?, last_seen_at = ?, status = 'active', updated_at = ?
         WHERE id = ?`
       )
       .run(
-        data.name,
         data.path,
         data.rootPath,
         data.projectHash,
@@ -246,14 +251,13 @@ export function upsertProject(
     database
       .prepare(
         `UPDATE projects SET
-        name = ?, path = ?, root_path = ?, project_hash = ?, type = ?, framework = ?, language = ?,
+        path = ?, root_path = ?, project_hash = ?, type = ?, framework = ?, language = ?,
         config_source = ?, detected_port = ?, detected_url = ?, size_bytes = ?,
-        config_fingerprint = ?, github_url = ?,
+        config_fingerprint = ?, github_url = COALESCE(?, github_url),
         last_scanned_at = ?, last_seen_at = ?, status = 'active', updated_at = ?
         WHERE id = ?`
       )
       .run(
-        data.name,
         data.path,
         data.rootPath,
         data.projectHash,
@@ -421,6 +425,38 @@ export function getProjectByGitHubUrl(githubUrl: string): { id: string; path: st
 }
 
 /**
+ * Tables whose rows belong to a project. They must be emptied before the project
+ * itself, or SQLite refuses the delete. Add new project tables here.
+ */
+const PROJECT_CHILD_TABLES = [
+  'running_instances', // also points at launch_profiles, so it goes first
+  'launch_profiles',
+  'project_sessions',
+  'project_setup_state',
+  'agent_trust_prefs',
+  'agent_setup_runs',
+];
+
+function deleteProject(id: string): void {
+  const database = getDb();
+  database.transaction(() => {
+    for (const table of PROJECT_CHILD_TABLES) {
+      database.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(id);
+    }
+    database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  })();
+}
+
+export function deleteAllProjects(): void {
+  const database = getDb();
+  database.transaction(() => {
+    for (const table of [...PROJECT_CHILD_TABLES, 'projects']) {
+      database.prepare(`DELETE FROM ${table}`).run();
+    }
+  })();
+}
+
+/**
  * Remove duplicate projects that share the same normalized path (keeps one per path).
  * Fixes the case where hash changes created a second row and the old one was marked missing.
  */
@@ -443,11 +479,7 @@ export function removeDuplicateProjectsByPath(): void {
     const keep = list.find((p) => p.status === 'active') ?? list[0];
     for (const { id } of list) {
       if (id === keep.id) continue;
-      database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM running_instances WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      deleteProject(id);
     }
   }
 }
@@ -464,11 +496,7 @@ export function removeProjectsAtPaths(paths: string[]): void {
   for (const { id, path: projectPath } of rows) {
     const norm = path.normalize(projectPath).replace(/[/\\]+$/, '');
     if (normalized.has(norm)) {
-      database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM running_instances WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      deleteProject(id);
     }
   }
 }
@@ -491,26 +519,27 @@ export function removeProjectsByRootPath(rootPath: string, remainingRootPaths: s
     if (underOther != null) {
       database.prepare('UPDATE projects SET root_path = ?, updated_at = ? WHERE id = ?').run(underOther, nowISO(), id);
     } else {
-      // Delete dependent rows first (foreign keys to projects)
-      database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM running_instances WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_sessions WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM project_setup_state WHERE project_id = ?').run(id);
-      database.prepare('DELETE FROM projects WHERE id = ?').run(id);
+      deleteProject(id);
     }
   }
 }
 
 /**
- * Mark projects not in the given id set as missing (status = 'missing').
+ * After a scan, update the projects it did not find. One is "missing" when its folder
+ * is gone, or when it sits inside a root that was fully scanned (e.g. now excluded).
+ * Projects kept outside the scanned roots, such as clones, stay active.
  */
-export function markNotSeenAsMissing(seenProjectIds: Set<string>): void {
+export function updateStatusOfUnseenProjects(seenProjectIds: Set<string>, scannedRoots: string[]): void {
   const database = getDb();
-  const all = database.prepare('SELECT id FROM projects').all() as { id: string }[];
-  for (const { id } of all) {
-    if (!seenProjectIds.has(id)) {
-      database.prepare("UPDATE projects SET status = 'missing', updated_at = ? WHERE id = ?").run(nowISO(), id);
-    }
+  const all = database.prepare('SELECT id, path FROM projects').all() as { id: string; path: string }[];
+  for (const { id, path: projectPath } of all) {
+    if (seenProjectIds.has(id)) continue;
+    const insideScannedRoot = scannedRoots.some((root) => {
+      const relative = path.relative(root, projectPath);
+      return !relative.startsWith('..') && !path.isAbsolute(relative);
+    });
+    const status = insideScannedRoot || !fs.existsSync(projectPath) ? 'missing' : 'active';
+    database.prepare('UPDATE projects SET status = ?, updated_at = ? WHERE id = ?').run(status, nowISO(), id);
   }
 }
 
@@ -662,10 +691,24 @@ export function updateLaunchProfileCommand(
 /**
  * Replace all launch profiles for a project with the given list.
  */
+/** Replace all of a project's launch profiles. */
 export function saveLaunchProfiles(projectId: string, profiles: LaunchProfileInsert[]): void {
+  getDb().prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(projectId);
+  insertLaunchProfiles(projectId, profiles);
+}
+
+/** Replace the detected launch profiles, keeping the ones the user edited (source 'manual'). */
+export function saveDetectedLaunchProfiles(projectId: string, detected: LaunchProfileInsert[]): void {
+  const edited = listLaunchProfiles(projectId).filter((p) => p.source === 'manual');
+  getDb()
+    .prepare("DELETE FROM launch_profiles WHERE project_id = ? AND source != 'manual'")
+    .run(projectId);
+  insertLaunchProfiles(projectId, withoutEditedProfiles(detected, edited));
+}
+
+function insertLaunchProfiles(projectId: string, profiles: LaunchProfileInsert[]): void {
   const database = getDb();
   const now = nowISO();
-  database.prepare('DELETE FROM launch_profiles WHERE project_id = ?').run(projectId);
   const stmt = database.prepare(
     `INSERT INTO launch_profiles (
       id, project_id, name, kind, command, args, exe_path, working_directory, env,

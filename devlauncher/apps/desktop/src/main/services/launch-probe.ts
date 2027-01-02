@@ -6,7 +6,6 @@ export interface LaunchProbeConfig {
   maxWait: number;
   port: number;
   probePath: string;
-  acceptableStatuses: number[];
 }
 
 export const DEFAULT_PROBE_CONFIG: LaunchProbeConfig = {
@@ -15,7 +14,6 @@ export const DEFAULT_PROBE_CONFIG: LaunchProbeConfig = {
   maxWait: 60000,
   port: 3000,
   probePath: "/",
-  acceptableStatuses: [200, 301, 302, 304, 307, 308, 401, 403],
 };
 
 export const FRAMEWORK_PROBE_OVERRIDES: Record<
@@ -84,34 +82,33 @@ export const FRAMEWORK_PROBE_OVERRIDES: Record<
     probeSchedule: [10000, 20000, 30000, 45000, 60000],
     probePath: "/ghost/",
   },
-  django: {
-    probePath: "/admin/",
-    acceptableStatuses: [200, 301, 302],
-  },
   fastapi: {
     probeSchedule: [
       2000, 4000, 7000, 12000, 20000, 35000, 50000, 70000, 90000, 120000,
     ],
     probePath: "/",
-    acceptableStatuses: [200, 301, 302, 307, 308, 401, 403, 404],
     maxWait: 120_000,
   },
   flask: {
     probeSchedule: [2000, 4000, 7000, 12000, 20000],
     probePath: "/",
-    acceptableStatuses: [200, 404, 401, 403],
   },
   streamlit: {
     probeSchedule: [3000, 6000, 10000, 15000, 25000],
     probePath: "/_stcore/health",
-    acceptableStatuses: [200],
   },
   "json-server": {
     probeSchedule: [1500, 3000, 5000, 8000, 12000],
     probePath: "/db",
-    acceptableStatuses: [200],
   },
 };
+
+/** APIs may have no root page, but dedicated health URLs must work. */
+export function isServerUp(status: number, probePath = "/"): boolean {
+  if (probePath === "/_stcore/health" || probePath === "/db") return status === 200;
+  return (status >= 200 && status < 400) ||
+    (probePath === "/" && [401, 403, 404].includes(status));
+}
 
 export const CRASH_PATTERNS: RegExp[] = [
   /Error: Cannot find module/i,
@@ -223,6 +220,9 @@ export async function detectPlaceholderPage(
 ): Promise<string | null> {
   const res = await fetchProbe(port, probePath, timeoutMs);
   if (res == null) return null;
+  if (res.status === 404 && probePath === "/") {
+    return "the server has no page at `/` (normal for an API; try one of its own routes)";
+  }
   const ct = res.headers.get("content-type") ?? "";
   if (!/text\/html|text\/plain|application\/json/i.test(ct) && ct !== "") {
     return null; // binary / non-page response — not a placeholder we can judge
@@ -272,7 +272,7 @@ export async function progressiveProbe(
     if (res == null) {
       // No response on either family yet — expected while booting.
       consecutive5xx = 0;
-    } else if (config.acceptableStatuses.includes(res.status)) {
+    } else if (isServerUp(res.status, config.probePath)) {
       return {
         success: true,
         statusCode: res.status,
@@ -332,7 +332,7 @@ export async function progressiveProbePorts(
       attempts++;
       const res = await fetchProbe(port, config.probePath, httpTimeoutMs);
       if (res == null) continue; // refused/timed out on both families — still booting
-      if (config.acceptableStatuses.includes(res.status)) {
+      if (isServerUp(res.status, config.probePath)) {
         return {
           success: true,
           port,

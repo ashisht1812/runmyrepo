@@ -14,6 +14,7 @@
     "./utils/github-url": "./src/utils/github-url.ts",
     "./utils/paths": "./src/utils/paths.ts",
     "./node-modules-presence": "./src/node-modules-presence.ts",
+    "./node-tooling-root": "./src/node-tooling-root.ts",
     "./data/prerequisite-instructions": "./src/data/prerequisite-instructions.ts"
   },
   "scripts": {
@@ -23,9 +24,12 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "micromatch": "4.0.8",
+    "yaml": "^2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/micromatch": "4",
     "typescript": "^5.6.3",
     "vitest": "^2.1.9"
   }
