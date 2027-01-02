@@ -500,7 +500,11 @@ function applyRunningDespitePersistent5xx(
   projectId: string,
 ): void {
   inst.status = "running";
-  inst.lastError = `HTTP ${String(statusCode ?? "5xx")}: server is up but the page errors (often a compile failure). Check Logs or open the app URL.`;
+  const cause =
+    getProject(projectId)?.framework === "Laravel"
+      ? "the database may not be set up yet. Run `php artisan migrate` in the project folder, then reload the page"
+      : "often a compile failure";
+  inst.lastError = `HTTP ${String(statusCode ?? "5xx")}: server is up but the page errors (${cause}). Check Logs or open the app URL.`;
   inst.readyUrls = [`http://localhost:${port}`];
   inst.detectedPorts = [port];
   upsertSession({ projectId, lastPort: port });
