@@ -26,6 +26,18 @@ describe("resolveNodeToolingRoot", () => {
     expect(resolveNodeToolingRoot(app)).toBe(repo);
   });
 
+  it("keeps non-members and excluded packages local", () => {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":["packages/*"]}');
+    expect(resolveNodeToolingRoot(app)).toBe(app);
+    fs.writeFileSync(path.join(repo, "pnpm-workspace.yaml"), "packages: ['apps/*', '!apps/web']");
+    expect(resolveNodeToolingRoot(app)).toBe(app);
+  });
+
+  it("recognizes Yarn's packages object", () => {
+    fs.writeFileSync(path.join(repo, "package.json"), '{"workspaces":{"packages":["./apps/*"]}}');
+    expect(resolveNodeToolingRoot(app)).toBe(repo);
+  });
+
   it("ignores a parent that only has a lockfile", () => {
     fs.writeFileSync(path.join(repo, "package.json"), "{}");
     fs.writeFileSync(path.join(repo, "package-lock.json"), "{}");

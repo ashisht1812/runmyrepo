@@ -19,7 +19,6 @@ import {
 } from "@devlauncher/shared";
 import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import {
-  INSTALLS_OUTSIDE_PROJECT,
   analyzeSetup,
   augmentPathWithWinLoginPath,
   buildPmToolPathEnv,
@@ -32,6 +31,7 @@ import {
   resolveCargoExe,
 } from "./setup-analysis-service.js";
 import { invalidateByKey } from "./cache-service.js";
+import { completedStepKey, installsOutsideProject } from "../infra/hash-project.js";
 import {
   addCompletedStep,
   setInstallInProgress,
@@ -1191,7 +1191,7 @@ async function verifyDependencyStepReady(
   stepId: string,
   installOutput: string,
 ): Promise<string | null> {
-  if (INSTALLS_OUTSIDE_PROJECT.has(stepId)) return null;
+  if (installsOutsideProject(stepId)) return null;
   if (stepId === "dep_node") {
     await new Promise((r) => setTimeout(r, 800));
   }
@@ -2129,7 +2129,7 @@ export async function runAutomatedStep(
             });
             return;
           }
-          addCompletedStep(projectId, stepId);
+          addCompletedStep(projectId, completedStepKey(project.path, stepId));
           sendProgress("Install complete");
           resolve({ success: true });
         };

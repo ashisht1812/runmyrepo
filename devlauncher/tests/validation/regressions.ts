@@ -5,6 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { completedStepKey, contentHashProject } from "../../apps/desktop/src/main/infra/hash-project.js";
 import { analyzeAgentSetupFiles } from "../../apps/desktop/src/main/services/agent-setup-service.js";
 import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
 import { detectPlaceholderPage, isServerUp } from "../../apps/desktop/src/main/services/launch-probe.js";
@@ -245,6 +246,11 @@ async function testServerAnswering404IsRunning(): Promise<void> {
   assert.equal(isServerUp(200), true);
   assert.equal(isServerUp(404), true);
   assert.equal(isServerUp(500), false);
+  assert.equal(isServerUp(404, "/_stcore/health"), false);
+  assert.equal(isServerUp(302, "/admin/"), true);
+  assert.equal(isServerUp(404, "/admin/"), false);
+  assert.equal(isServerUp(403, "/db"), false);
+  assert.equal(isServerUp(429), false);
 
   const server = http.createServer((_req, res) => {
     res.writeHead(404).end("Not Found");
@@ -373,6 +379,24 @@ async function testLaravelIsDetectedAsPhp(): Promise<void> {
 }
 
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
+  { name: "External installs expire when manifests or locks change", fn: async () => {
+    await withTempDir("rmr-install-", (dir) => {
+      for (const [id, manifest, lock] of [["dep_go", "go.mod", "go.sum"], ["dep_ruby", "Gemfile", "Gemfile.lock"], ["dep_rust", "Cargo.toml", "Cargo.lock"]]) {
+        assert.equal(completedStepKey(dir, id), id);
+        fs.writeFileSync(path.join(dir, manifest), "first");
+        const key = completedStepKey(dir, id);
+        const plan = contentHashProject(dir);
+        assert.equal(completedStepKey(dir, id), key);
+        fs.appendFileSync(path.join(dir, manifest), " changed");
+        assert.notEqual(completedStepKey(dir, id), key);
+        assert.notEqual(contentHashProject(dir), plan);
+        const changed = completedStepKey(dir, id);
+        fs.writeFileSync(path.join(dir, lock), "locked");
+        assert.notEqual(completedStepKey(dir, id), changed);
+      }
+      assert.equal(completedStepKey(dir, "dep_node"), "dep_node");
+    });
+  } },
   {
     name: "classifier: framework workspace roots stay monorepo",
     fn: testClassifierMarksFrameworkWorkspaceAsMonorepo,

@@ -93,7 +93,9 @@ export function addCompletedStep(projectId: string, stepId: string): void {
   const current = getSetupState(projectId);
   const ids = current?.completedStepIds ?? [];
   if (ids.includes(stepId)) return;
-  setSetupStatus(projectId, current?.status ?? 'in_progress', [...ids, stepId]);
+  const base = stepId.split(':')[0];
+  const kept = ids.filter(id => id !== base && !id.startsWith(`${base}:`));
+  setSetupStatus(projectId, current?.status ?? 'in_progress', [...kept, stepId]);
 }
 
 export function dismissSetupComplete(projectId: string): void {

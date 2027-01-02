@@ -106,9 +106,11 @@ export const FRAMEWORK_PROBE_OVERRIDES: Record<
   },
 };
 
-/** Any answer below 500 means the server is running. An API with no page at `/` normally answers 404. */
-export function isServerUp(status: number): boolean {
-  return status < 500;
+/** APIs may have no root page, but dedicated health URLs must work. */
+export function isServerUp(status: number, probePath = "/"): boolean {
+  if (probePath === "/_stcore/health" || probePath === "/db") return status === 200;
+  return (status >= 200 && status < 400) ||
+    (probePath === "/" && [401, 403, 404].includes(status));
 }
 
 export const CRASH_PATTERNS: RegExp[] = [
@@ -273,7 +275,7 @@ export async function progressiveProbe(
     if (res == null) {
       // No response on either family yet — expected while booting.
       consecutive5xx = 0;
-    } else if (isServerUp(res.status)) {
+    } else if (isServerUp(res.status, config.probePath)) {
       return {
         success: true,
         statusCode: res.status,
@@ -333,7 +335,7 @@ export async function progressiveProbePorts(
       attempts++;
       const res = await fetchProbe(port, config.probePath, httpTimeoutMs);
       if (res == null) continue; // refused/timed out on both families — still booting
-      if (isServerUp(res.status)) {
+      if (isServerUp(res.status, config.probePath)) {
         return {
           success: true,
           port,

@@ -17,18 +17,12 @@ import {
 } from "@devlauncher/shared/node-modules-presence";
 import { resolveNodeToolingRoot } from "@devlauncher/shared/node-tooling-root";
 import { getCached, setCache, invalidateByType } from "./cache-service.js";
-import { contentHashProject } from "../infra/hash-project.js";
+import { completedStepKey, contentHashProject } from "../infra/hash-project.js";
 import { getSetupState } from "./setup-state-service.js";
 
 /** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
-const SETUP_PLAN_LOGIC_REVISION = "2026-12-install-state-v6";
+const SETUP_PLAN_LOGIC_REVISION = "2027-01-install-state-v7";
 
-/**
- * Gems, Go modules and Rust crates are stored outside the project folder, so a
- * finished install may leave nothing here to detect. For these steps we trust the
- * exit code and remember that the install succeeded.
- */
-export const INSTALLS_OUTSIDE_PROJECT = new Set(["dep_ruby", "dep_go", "dep_rust"]);
 import {
   diagnosticsFromMessage,
   getLaunchBlockedReason,
@@ -3970,8 +3964,9 @@ export async function analyzeSetup(
   );
   const completedStepIds = getSetupState(projectId)?.completedStepIds ?? [];
   for (const step of dependencies) {
-    if (step.status === "pass" || !INSTALLS_OUTSIDE_PROJECT.has(step.id)) continue;
-    if (!completedStepIds.includes(step.id)) continue;
+    if (step.status === "pass") continue;
+    const key = completedStepKey(project.path, step.id);
+    if (key === step.id || !completedStepIds.includes(key)) continue;
     step.status = "pass";
     step.description = "Installed";
   }
