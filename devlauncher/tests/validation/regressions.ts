@@ -5,6 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { gitEnv } from "../../apps/desktop/src/main/services/windows-path.js";
 import { completedStepKey, contentHashProject } from "../../apps/desktop/src/main/infra/hash-project.js";
 import { analyzeAgentSetupFiles } from "../../apps/desktop/src/main/services/agent-setup-service.js";
 import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
@@ -396,6 +397,14 @@ async function testInstallErrorSkipsDeprecationWarnings(): Promise<void> {
 }
 
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
+  { name: "Git: append persisted Windows PATH without replacing inherited tools", fn: async () => {
+    const env = { Path: "C:\\Tools" };
+    assert.deepEqual(gitEnv(env, " ; D:\\Program Files\\Git\\cmd ;.;;C:\\bin"), {
+      Path: "C:\\Tools;D:\\Program Files\\Git\\cmd;C:\\bin",
+    });
+    assert.equal(gitEnv(env, ""), env);
+    assert.equal(gitEnv({}, "D:\\Git\\cmd").PATH, "D:\\Git\\cmd");
+  } },
   { name: "External installs expire when manifests or locks change", fn: async () => {
     await withTempDir("rmr-install-", (dir) => {
       for (const [id, manifest, lock] of [["dep_go", "go.mod", "go.sum"], ["dep_ruby", "Gemfile", "Gemfile.lock"], ["dep_rust", "Cargo.toml", "Cargo.lock"]]) {

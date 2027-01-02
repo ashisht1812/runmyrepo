@@ -8,6 +8,7 @@ import path from "node:path";
 import net from "node:net";
 import os from "node:os";
 import { execSync } from "node:child_process";
+import { getWinLoginPathPrefix, gitEnv } from "./windows-path.js";
 import { getProject, listLaunchProfiles } from "./inventory-service.js";
 import { parseReadmeShellCommand } from "./readme-launch-merge.js";
 import { getFileSignature } from "./detector-service.js";
@@ -274,6 +275,7 @@ function runVersionCheck(
         ? buildPmToolPathEnv(resolvedRoot, process.env)
         : { ...process.env, PWD: resolvedRoot };
     }
+    if (cmdNorm.startsWith("git ")) opts.env = gitEnv(opts.env);
     return opts;
   };
 
@@ -1309,30 +1311,6 @@ export function projectTreeHasCargoTomlWithinDepth(
     return false;
   }
   return walkDir(root, 0);
-}
-
-/** Cached Machine+User PATH (registry); avoids spawning PowerShell on every probe during analyze. */
-let cachedWinLoginPathPrefix: string | null | undefined;
-
-function getWinLoginPathPrefix(): string {
-  if (process.platform !== "win32") return "";
-  if (cachedWinLoginPathPrefix !== undefined) {
-    return cachedWinLoginPathPrefix ?? "";
-  }
-  try {
-    const out = execSync(
-      `powershell.exe -NoProfile -NonInteractive -Command "$m=[Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','Machine')); $u=[Environment]::ExpandEnvironmentVariables([Environment]::GetEnvironmentVariable('Path','User')); Write-Output ($m + ';' + $u)"`,
-      {
-        encoding: "utf8",
-        timeout: 12000,
-        windowsHide: true,
-      },
-    ).trim();
-    cachedWinLoginPathPrefix = out || null;
-  } catch {
-    cachedWinLoginPathPrefix = null;
-  }
-  return cachedWinLoginPathPrefix ?? "";
 }
 
 export type CargoResolveSource =

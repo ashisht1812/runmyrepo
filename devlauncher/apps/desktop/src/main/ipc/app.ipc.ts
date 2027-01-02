@@ -1,5 +1,5 @@
 import { ipcMain, shell, app } from 'electron';
-import { execSync } from 'node:child_process';
+import { getGitVersion } from '../services/windows-path.js';
 import { getDbPath, getSettingsPath } from '../infra/paths.js';
 import { getDb } from '../infra/db.js';
 import { deleteAllProjects } from '../services/inventory-service.js';
@@ -58,16 +58,8 @@ export function registerAppIpc(): void {
   });
 
   ipcMain.handle('app:checkGit', async () => {
-    try {
-      const version = execSync('git --version', {
-        encoding: 'utf-8',
-        timeout: 5000,
-        windowsHide: true,
-      }).trim();
-      return { available: true, version: version || null };
-    } catch {
-      return { available: false, version: null };
-    }
+    const version = getGitVersion();
+    return { available: version !== null, version };
   });
 
   ipcMain.handle('app:openDataFolder', async () => {

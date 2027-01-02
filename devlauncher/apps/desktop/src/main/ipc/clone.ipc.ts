@@ -5,7 +5,8 @@
 import { ipcMain } from "electron";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
+import { getGitVersion, gitEnv } from "../services/windows-path.js";
 import { getMainWindow } from "../window.js";
 import {
   fetchRepoMeta,
@@ -67,19 +68,6 @@ function toFriendlyCloneError(err: Error): string {
   if (msg.includes("SSL"))
     return "Secure connection failed. Check your network or proxy settings.";
   return `Clone failed: ${msg.slice(0, 150)}`;
-}
-
-function getGitVersion(): string | null {
-  try {
-    const out = execSync("git --version", {
-      encoding: "utf-8",
-      timeout: 5000,
-      windowsHide: true,
-    }).trim();
-    return out || null;
-  } catch {
-    return null;
-  }
 }
 
 async function buildClonePreflight(url: string): Promise<ClonePreflight> {
@@ -510,7 +498,8 @@ export function registerCloneIpc(): void {
         };
       }
       try {
-        const output = execSync("git pull", {
+        const output = execFileSync("git", ["pull"], {
+          env: gitEnv(),
           cwd: gitCwd,
           encoding: "utf-8",
           timeout: 60000,
