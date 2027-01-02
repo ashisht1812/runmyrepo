@@ -8,7 +8,12 @@ import { spawnSync } from "node:child_process";
 import { completedStepKey, contentHashProject } from "../../apps/desktop/src/main/infra/hash-project.js";
 import { analyzeAgentSetupFiles } from "../../apps/desktop/src/main/services/agent-setup-service.js";
 import { classifyProject } from "../../apps/desktop/src/main/services/project-classifier.js";
-import { detectPlaceholderPage, isServerUp } from "../../apps/desktop/src/main/services/launch-probe.js";
+import {
+  FRAMEWORK_PROBE_OVERRIDES,
+  detectPlaceholderPage,
+  isServerUp,
+} from "../../apps/desktop/src/main/services/launch-probe.js";
+import { firstMeaningfulInstallLine } from "../../apps/desktop/src/main/services/install-output.js";
 import { extractPort } from "../../apps/desktop/src/main/services/port-detector.js";
 import {
   mergeReadmeLaunchProfileInserts,
@@ -378,6 +383,18 @@ async function testLaravelIsDetectedAsPhp(): Promise<void> {
   assert.equal(Buffer.from(appKey.slice(7), "base64").length, 32);
 }
 
+async function testDjangoWithoutAdminIsRunning(): Promise<void> {
+  const probePath = FRAMEWORK_PROBE_OVERRIDES.django?.probePath ?? "/";
+  assert.equal(isServerUp(404, probePath), true);
+}
+
+async function testInstallErrorSkipsDeprecationWarnings(): Promise<void> {
+  const rubyError = "Your Ruby version is 3.3.14, but your Gemfile specified 2.7.5";
+  const warning = "Calling `DidYouMean::SPELL_CHECKERS.merge!(error_name => spell_checker)' has been deprecated.";
+  assert.equal(firstMeaningfulInstallLine(`${warning}\n${rubyError}\n`, ""), rubyError);
+  assert.equal(firstMeaningfulInstallLine("error: this option has been deprecated", ""), "error: this option has been deprecated");
+}
+
 const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   { name: "External installs expire when manifests or locks change", fn: async () => {
     await withTempDir("rmr-install-", (dir) => {
@@ -448,6 +465,14 @@ const TESTS: Array<{ name: string; fn: () => Promise<void> }> = [
   {
     name: "laravel: runs as PHP with a valid APP_KEY",
     fn: testLaravelIsDetectedAsPhp,
+  },
+  {
+    name: "launch: a Django project without an admin page counts as running",
+    fn: testDjangoWithoutAdminIsRunning,
+  },
+  {
+    name: "install: a deprecation warning is not shown as the error",
+    fn: testInstallErrorSkipsDeprecationWarnings,
   },
 ];
 
