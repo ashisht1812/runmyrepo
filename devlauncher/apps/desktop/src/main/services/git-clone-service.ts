@@ -7,6 +7,7 @@ import { spawn, execSync, type ChildProcess } from 'node:child_process';
 import process from 'node:process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { gitEnv } from './windows-path.js';
 
 /** Get free disk space in bytes for the filesystem containing the given path. Uses fs.statfsSync when available (Node 18.15+), with Windows wmic fallback. */
 export function getFreeDiskSpace(dirPath: string): number {
@@ -177,7 +178,7 @@ export function cloneRepo(
   args.push(url, destination);
 
   const promise = new Promise<CloneResult>((resolve) => {
-    child = spawn('git', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    child = spawn('git', args, { env: gitEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
 
     let stderr = '';
     let lastPercent = 0;

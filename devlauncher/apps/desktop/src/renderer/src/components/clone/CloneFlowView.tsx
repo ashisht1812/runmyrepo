@@ -723,6 +723,7 @@ export function CloneFlowView({
   useEffect(() => {
     if (option !== 'preview' && option !== 'full_setup') return;
     let cancelled = false;
+    setPreview(null);
     setPreviewError(null);
     setPreviewLoading(true);
     window.devlauncher.clone
@@ -1192,13 +1193,13 @@ export function CloneFlowView({
               <p className="text-[13px] text-[rgb(var(--color-text-tertiary))]">Loading setup preview…</p>
             )}
             {!previewLoading && previewError && (
-              <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-danger))]/50 bg-[rgb(var(--color-danger))]/10 px-3 py-2.5 text-[13px] text-[rgb(var(--color-text))]">
+              <div className="rounded-[var(--radius-md)] border border-[rgb(var(--color-warning))]/50 bg-[rgb(var(--color-warning))]/10 px-3 py-2.5 text-[13px] text-[rgb(var(--color-text))]">
                 {previewError}
               </div>
             )}
-            {!previewLoading && preview && (
+            {!previewLoading && (preview || previewError) && (
               <>
-                {(() => {
+                {preview && (() => {
                   const {
                     confidencePercent,
                     outcomeStatement,
@@ -1248,7 +1249,7 @@ export function CloneFlowView({
                     onClick={() => setFullSetupIntroConfirmed(true)}
                     className="rounded-[var(--radius-md)] bg-[rgb(var(--color-success))] px-4 py-2.5 text-[13px] font-medium text-white hover:opacity-90"
                   >
-                    Run this project
+                    {previewError ? 'Continue without preview' : 'Run this project'}
                   </button>
                   <button
                     type="button"
@@ -1405,7 +1406,7 @@ export function CloneFlowView({
                     Git: {preflight.gitInstalled ? (preflight.gitVersion ?? 'installed') : 'not installed'}
                   </div>
                 )}
-                {!meta?.sizeKB && <p className="mt-1 text-[11px] text-[rgb(var(--color-text-tertiary))]">Resolving…</p>}
+                {!meta?.sizeKB && <p className="mt-1 text-[11px] text-[rgb(var(--color-text-tertiary))]">Size unavailable</p>}
                 <button
                   type="button"
                   onClick={() => startClone(isPreview ? 'full_setup' : undefined)}

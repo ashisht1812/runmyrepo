@@ -2,7 +2,7 @@
  * GitHub REST API client (unauthenticated). Used for repo metadata, directory listing, and file content.
  */
 
-import type { GitHubRepoMeta } from '@devlauncher/shared';
+import type { ClonePreflight, GitHubRepoMeta } from '@devlauncher/shared';
 
 const USER_AGENT = 'runmyrepo';
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
@@ -42,6 +42,27 @@ export class GitHubApiError extends Error {
     super(message);
     this.name = 'GitHubApiError';
   }
+}
+
+export function clonePreviewFailure(error: unknown, transport: 'https' | 'ssh'):
+  Pick<ClonePreflight, 'githubReachable' | 'authLikelyRequired' | 'canProceed' | 'error'> {
+  const code = error instanceof GitHubApiError ? error.code : undefined;
+  if (code === 'REPO_NOT_FOUND' || code === 'AUTH_REQUIRED') {
+    return {
+      githubReachable: true,
+      authLikelyRequired: true,
+      canProceed: transport === 'ssh',
+      error: transport === 'ssh'
+        ? 'GitHub could not verify this repository. Git can still try your local SSH key.'
+        : 'Repository not found or private. Check the URL and your GitHub credentials.',
+    };
+  }
+  return {
+    githubReachable: code === 'RATE_LIMITED',
+    authLikelyRequired: transport === 'ssh',
+    canProceed: true,
+    error: 'GitHub preview is unavailable. Git will try to clone the repository directly.',
+  };
 }
 
 function authHeaders(): Record<string, string> {
