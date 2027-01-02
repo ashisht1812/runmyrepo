@@ -423,7 +423,7 @@ function getInstallErrorGuidance(
 
   return {
     headline: 'Automatic install failed',
-    detail: 'Open a terminal in the project folder and run the install command manually. Once complete, click Retry to continue setup.',
+    detail: `Reason: ${errorMessage.trim().slice(0, 160)} — fix this, or run the install command below in a terminal. Then click Retry.`,
     manualCommand: installCmdLine,
     showManual: true,
   };
