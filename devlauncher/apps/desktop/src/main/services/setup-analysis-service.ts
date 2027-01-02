@@ -21,7 +21,7 @@ import { completedStepKey, contentHashProject } from "../infra/hash-project.js";
 import { getSetupState } from "./setup-state-service.js";
 
 /** Bump when setup detection logic changes so cached plans are recomputed after app updates. */
-const SETUP_PLAN_LOGIC_REVISION = "2027-01-install-state-v7";
+const SETUP_PLAN_LOGIC_REVISION = "2027-01-install-state-v8";
 
 import {
   diagnosticsFromMessage,
@@ -3583,6 +3583,7 @@ function detectRequiredDatabases(projectPath: string): Set<string> {
     } catch {
       continue;
     }
+    content = content.replace(/^\s*#.*$/gm, ""); // Commented-out settings are not in use.
     for (const { pattern, name: db } of envPatterns) {
       if (pattern.test(content)) required.add(db);
     }
